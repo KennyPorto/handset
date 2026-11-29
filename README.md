@@ -150,7 +150,12 @@ selected.
 ## Privacy
 
 Handset doesn't use the network. Caller numbers stay between your phone, your PC and the
-notification on your screen, and calls aren't logged anywhere.
+notification on your screen, and calls aren't logged anywhere unless you record them (below).
+
+Recording a call is always your choice: press **Record** during the call, or turn on **Record
+Calls Automatically** in the menu. Recordings stay on this PC, in the folder opened by **Open
+Folder** on the Recordings tab. Laws on recording calls differ by country and often need the other
+person's consent, so tell people you are recording.
 
 If you turn on contact sharing, Handset keeps a copy of the names and phone numbers (nothing
 else), which ones are favourites, and the last 30 numbers you called or that called you, in `~/.var/app/io.github.kennyporto.Handset/cache/handset/contacts.json`, readable only

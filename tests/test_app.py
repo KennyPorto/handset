@@ -134,3 +134,27 @@ def test_start_at_login_follows_the_desktops_answer(setup, monkeypatch):
     backend.setAutostart(False)
     backend.setAutostart(True)
     assert not backend.autostart and len(messages) == 1
+
+
+def test_recording_never_breaks_a_call(setup, monkeypatch):
+    backend, phones, _ = setup
+    phones.append(PHONE)
+    call = Call(PHONE + "/voicecall01", "+351912345678", "Ana", "active")
+    backend.telephony.state = lambda: (list(phones), [call])
+    backend.telephony.address = lambda phone: "AA:BB:CC:DD:EE:FF"
+    backend.telephony.muted = lambda phone: False
+    messages = []
+    backend.message.connect(messages.append)
+
+    def fail(address, caller):
+        raise app.RecordingError("Couldn't start recording")
+
+    monkeypatch.setattr(backend.recorder, "start", fail)
+    backend.refresh()
+    backend.setRecording(True)  # a missing recorder is a message, not an exception
+    assert messages == ["Couldn't start recording"] and not backend.recording
+
+    started = []
+    monkeypatch.setattr(backend.recorder, "start", lambda address, caller: started.append(caller))
+    backend.setRecordCalls(True)  # automatic: the call is active, so it starts on refresh
+    assert started == ["Ana"] and backend.recording

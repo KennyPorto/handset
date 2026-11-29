@@ -83,6 +83,16 @@ ColumnLayout {
             opacity: 0.7
             Accessible.role: Accessible.StaticText
         }
+        // A recording must never be silent: say so on screen for the whole time it runs.
+        QQC2.Label {
+            Layout.fillWidth: true
+            visible: (root.backend?.recording ?? false) && root.call.state === "active"
+            text: "● Recording " + root.duration(root.now - root.backend.recordingSince)
+            color: Kirigami.Theme.negativeTextColor
+            font.features: { "tnum": 1 }
+            horizontalAlignment: Text.AlignHCenter
+            Accessible.role: Accessible.StaticText
+        }
     }
 
     // A second call, e.g. one on hold or waiting while you're talking.
@@ -136,7 +146,7 @@ ColumnLayout {
     RowLayout {
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: Kirigami.Units.largeSpacing
-        spacing: Kirigami.Units.gridUnit * 2
+        spacing: Kirigami.Units.gridUnit * 1.5
 
         CallButton {
             visible: root.ringing
@@ -161,6 +171,13 @@ ColumnLayout {
             iconFallback: "audio-input-microphone-muted"
             checked: root.backend?.muted ?? false
             onClicked: root.backend.setMuted(!root.backend.muted)
+        }
+        CallButton {
+            visible: !root.ringing && root.call.state === "active"
+            text: root.backend?.recording ? "Stop" : "Record"
+            iconName: "media-record"
+            checked: root.backend?.recording ?? false
+            onClicked: root.backend.setRecording(!root.backend.recording)
         }
         CallButton {
             visible: !root.ringing

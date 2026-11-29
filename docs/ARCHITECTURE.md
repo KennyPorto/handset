@@ -15,9 +15,10 @@ does the Bluetooth hands-free work, and Handset is a front end for it.
 | --- | --- |
 | `handset/telephony.py` | D-Bus calls to PipeWire's telephony service (calls, answer, dial, mute) and to BlueZ (connect the hands-free profile only). No Qt here, so it's easy to test. |
 | `handset/contacts.py` | Fetching the phone's contacts over PBAP through `obexd`, a small vCard reader, and the saved copy used to put names on calls. Also Qt-free. |
+| `handset/recording.py` | Call recording: runs `pw-record` (or `parecord`) on the phone's two PipeWire call nodes and joins them into one stereo .wav. Also Qt-free. |
 | `handset/desktop.py` | Notifications with Answer/Decline buttons, and the Background portal request for starting at login. |
 | `handset/app.py` | The `Backend` object that QML talks to, the D-Bus signal watcher thread, the tray icon and `main()`. |
-| `handset/qml/` | The interface: `Main.qml` (window, menu and tabs), `CallView.qml`, `Dialer.qml`, `Contacts.qml`, `Keypad.qml`, `CallButton.qml`, `Avatar.qml`. |
+| `handset/qml/` | The interface: `Main.qml` (window, menu and tabs), `CallView.qml`, `Dialer.qml`, `Contacts.qml`, `Recordings.qml`, `Keypad.qml`, `CallButton.qml`, `Avatar.qml`. |
 | `data/` | Desktop entry, AppStream metadata and icon. |
 | `tests/` | Unit tests for `telephony.py` (using a fake bus) and the vCard reader. |
 
@@ -62,6 +63,20 @@ On some systems `obexd` can't read the phone's SDP record (BlueZ 5.87 with kerne
 `setsockopt(L2CAP_OPTIONS): Invalid argument`). Handset then retries on RFCOMM channel 19,
 where Android serves PBAP.
 
+## Call recording
+
+Handset never handles call audio: PipeWire creates two nodes per phone,
+`bluez_input.<MAC>.0` (the other person's voice) and `bluez_output.<MAC>.1` (what this PC
+sends to the phone), where `<MAC>` is the phone's address with underscores. A recording runs one
+recorder process on each (the output node is read through its monitor, so it works whichever
+microphone is in use), at 16 kHz mono. When the call ends the two files are joined into
+`YYYY-MM-DD_HH-MM-SS_<caller>.wav`, the other person on the left channel and you on the right,
+in `~/.local/share/handset/recordings` (`~/.var/app/io.github.kennyporto.Handset/data/handset/recordings`
+in the Flatpak). The recording follows the call's D-Bus path in `Backend.refresh()` and stops
+when that call is gone. Your side is usually much quieter than the phone's, so when the files are
+joined it is raised to match the other side (plus 3 dB, at most 16 times, never clipping). Failures are logged and shown as a short message and never touch the call.
+Recording is manual unless **Record Calls Automatically** is on.
+
 ## Why these choices
 
 - **jeepney instead of QtDBus.** PySide's QtDBus returns nested D-Bus types such as `a(oa{sv})`
@@ -85,3 +100,4 @@ where Android serves PBAP.
 | `--talk-name=org.freedesktop.Notifications` | Notifications with Answer/Decline buttons (the notification portal doesn't support resident, critical notifications yet) |
 | `--talk-name=org.kde.StatusNotifierWatcher` | Tray icon |
 | `--talk-name=org.bluez.obex` | Fetching contacts from the phone (optional) |
+| `--filesystem=xdg-run/pipewire-0`, `--socket=pulseaudio` | Recording the call audio (optional) |
