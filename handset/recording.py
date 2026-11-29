@@ -1,15 +1,17 @@
 """Recording calls to .wav files.
 
-Handset doesn't touch call audio itself: PipeWire exposes it as two Bluetooth nodes, one
-carrying the other person's voice (a source) and one carrying what this PC sends to the phone
-(a sink). A small command line recorder (``pw-record``, or ``parecord`` as a fallback) is run
-for each of them, and the two mono files are joined into one stereo file when the call ends:
-the other person on the left, you on the right.
+Handset doesn't touch call audio itself: PipeWire exposes it as two Bluetooth nodes for each
+phone, one carrying the other person's voice (a source) and one carrying what this PC sends to
+the phone (a sink). ``pw-dump`` lists the nodes, they are picked by the phone's Bluetooth
+address and their media class, and ``pw-record`` is run on each. When the call ends the two
+mono files are joined, unchanged, into one stereo file: the other person on the left, you on
+the right.
 
 No Qt here, so it's easy to test. Nothing in this module may break a call: callers catch
 ``RecordingError`` and carry on.
 """
 import array
+import json
 import re
 import shutil
 import signal
@@ -20,20 +22,51 @@ from datetime import datetime
 from pathlib import Path
 
 RATE = 16000  # wideband hands-free audio; narrowband calls are resampled up by PipeWire
-MAX_GAIN = 16.0  # +24 dB: enough to lift a quiet side, not enough to turn hiss into speech
-LOCAL_BOOST = 1.4  # +3 dB: your side is measured quieter than it sounds, so aim a bit above
-GATE = 100  # samples quieter than this (out of 32767) are pauses, not speech
+CHUNK = RATE  # frames joined at a time (one second), so memory stays flat on long calls
 STOP_TIMEOUT = 5  # seconds to let a recorder finish writing its file
+DUMP_TIMEOUT = 5
+
+NODE = "PipeWire:Interface:Node"
+SOURCE, SINK = "Audio/Source", "Audio/Sink"
 
 
 class RecordingError(Exception):
     """Recording couldn't start. The message is short enough to show to the person."""
 
 
-def node_names(address):
-    """PipeWire's node names for a phone's call audio: (voice from phone, voice to phone)."""
-    mac = address.upper().replace(":", "_")
-    return f"bluez_input.{mac}.0", f"bluez_output.{mac}.1"
+def run_dump(which=shutil.which):
+    """The PipeWire graph as a list of objects, from ``pw-dump``."""
+    tool = which("pw-dump")
+    if not tool:
+        raise RecordingError("Couldn't start recording")
+    try:
+        out = subprocess.run([tool], capture_output=True, timeout=DUMP_TIMEOUT, check=True).stdout
+        return json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        raise RecordingError("Couldn't start recording") from e
+
+
+def find_nodes(objects, address):
+    """The node names for a phone's call audio: (voice from the phone, voice to the phone).
+
+    The names end in a number that depends on the phone and PipeWire's version, so nodes are
+    matched on the phone's Bluetooth address, and told apart by whether they are a source
+    (what the phone sends us) or a sink (what we send it). Raises RecordingError when
+    either is missing."""
+    wanted = address.upper()
+    found = {SOURCE: [], SINK: []}
+    for obj in objects:
+        props = (obj.get("info") or {}).get("props") or {}
+        if (obj.get("type") != NODE or str(props.get("api.bluez5.address", "")).upper() != wanted
+                or props.get("media.class") not in found or not props.get("node.name")):
+            continue
+        # With media audio connected too there can be more than one: calls come first.
+        profile = str(props.get("api.bluez5.profile", "")).lower()
+        calls = any(word in profile for word in ("headset", "hfp", "hsp"))
+        found[props["media.class"]].append((not calls, props["node.name"]))
+    if not found[SOURCE] or not found[SINK]:
+        raise RecordingError("Couldn't start recording")
+    return min(found[SOURCE])[1], min(found[SINK])[1]
 
 
 def slug(text):
@@ -44,83 +77,80 @@ def slug(text):
 
 def command(tool, node, is_sink, path):
     """The argument list that records one node to a mono 16 bit .wav file."""
-    if tool.endswith("pw-record"):
-        args = [tool, "--target", node, "--rate", str(RATE), "--channels", "1", "--format", "s16"]
-        if is_sink:  # a sink has no output to read: listen to what is sent into it
-            args += ["-P", "stream.capture.sink=true"]
-        return args + [str(path)]
-    device = node + (".monitor" if is_sink else "")
-    return [tool, f"--device={device}", f"--rate={RATE}", "--channels=1", "--format=s16le",
-            "--file-format=wav", str(path)]
+    args = [tool, "--target", node, "--rate", str(RATE), "--channels", "1", "--format", "s16"]
+    if is_sink:  # a sink has no output to read: listen to what is sent into it
+        args += ["-P", "stream.capture.sink=true"]
+    return args + [str(path)]
 
 
-def find_tool(which=shutil.which):
-    for name in ("pw-record", "parecord"):
-        if found := which(name):
-            return found
-    raise RecordingError("Recording needs pw-record or parecord, and neither was found")
+def open_mono(path):
+    """A reader for a mono 16 bit file, or None when it's missing or broken (silence)."""
+    try:
+        reader = wave.open(str(path), "rb")
+    except (OSError, EOFError, wave.Error):
+        return None
+    if reader.getsampwidth() != 2 or reader.getnchannels() != 1:
+        reader.close()
+        return None
+    return reader
 
 
-def loudness(samples):
-    """RMS of the speech in a mono 16 bit track, ignoring pauses. 0 when there is none."""
-    voiced = [x for x in samples[::8] if abs(x) >= GATE]
-    return (sum(x * x for x in voiced) / len(voiced)) ** 0.5 if voiced else 0
-
-
-def match(quiet, loud, boost=1.0):
-    """Raise the quieter track to the loudness of the other, times boost. Never turns anything down,
-    and never clips: the gain stops where the peak would reach the top."""
-    reference, level = loudness(loud) * boost, loudness(quiet)
-    if not level or level >= reference:
-        return quiet
-    peak = max(max(quiet), -min(quiet))
-    gain = min(reference / level, MAX_GAIN, 32000 / peak)
-    if gain <= 1.05:
-        return quiet
-    return array.array("h", [int(x * gain) for x in quiet])
+def read_chunk(reader):
+    samples = array.array("h")
+    if reader:
+        try:
+            samples.frombytes(reader.readframes(CHUNK))
+        except (EOFError, wave.Error):
+            pass
+    if sys.byteorder == "big":
+        samples.byteswap()
+    return samples
 
 
 def join(remote, local, out):
-    """Write two mono 16 bit files as one stereo file. A missing or broken side is silence."""
-    sides = []
-    for path in (remote, local):
-        samples = array.array("h")
-        try:
-            with wave.open(str(path), "rb") as w:
-                if w.getsampwidth() == 2 and w.getnchannels() == 1:
-                    samples.frombytes(w.readframes(w.getnframes()))
-        except (OSError, EOFError, wave.Error):
-            pass
-        sides.append(samples)
-    # What the phone sends to this PC is usually much louder than what the PC sends back.
-    if loudness(sides[0]) >= loudness(sides[1]):
-        sides[1] = match(sides[1], sides[0], LOCAL_BOOST)
-    else:
-        sides[0] = match(sides[0], sides[1])
-    length = max(len(s) for s in sides)
-    if not length:
-        raise RecordingError("Nothing was recorded")
-    stereo = array.array("h", bytes(4 * length))
-    for channel, samples in enumerate(sides):
-        stereo[channel::2] = samples + array.array("h", bytes(2 * (length - len(samples))))
-    if sys.byteorder == "big":
-        stereo.byteswap()
-    with wave.open(str(out), "wb") as w:
-        w.setnchannels(2)
-        w.setsampwidth(2)
-        w.setframerate(RATE)
-        w.writeframes(stereo.tobytes())
+    """Write two mono 16 bit files as one stereo file, one chunk at a time. Nothing is
+    changed in the audio. A missing or broken side is silence, and a shorter side is padded
+    with silence."""
+    readers = [open_mono(remote), open_mono(local)]
+    try:
+        length = max((r.getnframes() for r in readers if r), default=0)
+        if not length:
+            raise RecordingError("Nothing was recorded")
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            for _ in range(0, length, CHUNK):
+                sides = [read_chunk(r) for r in readers]
+                frames = max(len(s) for s in sides)
+                if not frames:
+                    break
+                stereo = array.array("h", bytes(4 * frames))
+                for channel, samples in enumerate(sides):
+                    stereo[channel:2 * len(samples):2] = samples
+                if sys.byteorder == "big":
+                    stereo.byteswap()
+                w.writeframes(stereo.tobytes())
+    except BaseException:
+        Path(out).unlink(missing_ok=True)
+        raise
+    finally:
+        for reader in readers:
+            if reader:
+                reader.close()
 
 
 class Recorder:
     """Records one call at a time."""
 
-    def __init__(self, folder, popen=subprocess.Popen, which=shutil.which, now=datetime.now):
+    def __init__(self, folder, popen=subprocess.Popen, which=shutil.which, now=datetime.now,
+                 dump=None):
         self.folder = Path(folder)
         self._popen, self._which, self._now = popen, which, now
+        self._dump = dump or (lambda: run_dump(which))
         self._procs = []
         self._parts = []
-        self.target = None  # the finished file, once stop() has joined the parts
+        self.target = None  # the finished file, once the parts are joined
 
     @property
     def active(self):
@@ -129,13 +159,15 @@ class Recorder:
     def start(self, address, caller):
         if self.active:
             return
-        tool = find_tool(self._which)
+        tool = self._which("pw-record")
+        if not tool:
+            raise RecordingError("Recording needs pw-record, and it wasn't found")
+        voice_in, voice_out = find_nodes(self._dump(), address)
         try:
             self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
             stamp = self._now().strftime("%Y-%m-%d_%H-%M-%S")
             self.target = self.folder / f"{stamp}_{slug(caller)}.wav"
             parts = [self.folder / f".{stamp}-{side}.part.wav" for side in ("remote", "local")]
-            voice_in, voice_out = node_names(address)
             procs = []
             try:
                 for node, is_sink, part in ((voice_in, False, parts[0]),

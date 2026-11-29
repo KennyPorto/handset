@@ -152,9 +152,11 @@ selected.
 Handset doesn't use the network. Caller numbers stay between your phone, your PC and the
 notification on your screen, and calls aren't logged anywhere unless you record them (below).
 
-Recording a call is always your choice: press **Record** during the call, or turn on **Record
-Calls Automatically** in the menu. Recordings stay on this PC, in the folder opened by **Open
-Folder** on the Recordings tab. Laws on recording calls differ by country and often need the other
+Recording a call is always your choice: press **Record** during the call, and the window shows
+a red "Recording" line until you press **Stop** or the call ends. Recordings stay on this PC, in
+the folder opened by **Open Folder** on the Recordings tab. To read the call audio, the Flatpak
+asks for access to PipeWire's socket (`--filesystem=xdg-run/pipewire-0`). Handset only uses it
+while a recording is running. Laws on recording calls differ by country and often need the other
 person's consent, so tell people you are recording.
 
 If you turn on contact sharing, Handset keeps a copy of the names and phone numbers (nothing

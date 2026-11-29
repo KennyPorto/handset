@@ -8,7 +8,7 @@ All notable changes to Handset are listed here. The format follows
 
 ### Added
 
-- Record calls to .wav files, by hand with the Record button or automatically, and a Recordings tab to play and delete them.
+- Record calls to .wav files, with the Record button during a call, and a Recordings tab to play and delete them.
 
 ## [0.1.2] - 2026-11-28
 

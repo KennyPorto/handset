@@ -19,6 +19,53 @@ def write_wav(path, samples, channels=1):
         w.writeframes(array.array("h", samples).tobytes())
 
 
+def read_wav(path):
+    with wave.open(str(path)) as w:
+        return w.getnchannels(), list(array.array("h", w.readframes(w.getnframes())))
+
+
+def node(name, media_class, address=MAC, profile="headset-head-unit", serial=1):
+    props = {"node.name": name, "media.class": media_class, "api.bluez5.address": address,
+             "api.bluez5.profile": profile}
+    return {"id": serial, "type": "PipeWire:Interface:Node", "info": {"props": props}}
+
+
+# What pw-dump shows with an iPhone: the names end in .0 and .1.
+IPHONE = [
+    node("alsa_output.pci-0000_00_1f.3.analog-stereo", "Audio/Sink", address="", profile=""),
+    {"id": 3, "type": "PipeWire:Interface:Device", "info": {"props": {"api.bluez5.address": MAC}}},
+    node("bluez_input.F4_A3_10_72_6D_75.0", "Audio/Source"),
+    node("bluez_output.F4_A3_10_72_6D_75.1", "Audio/Sink"),
+]
+# Another phone and PipeWire version: other suffixes, and an unrelated phone's nodes.
+OTHER = [
+    node("bluez_input.AA_BB_CC_DD_EE_FF.2", "Audio/Source", address="AA:BB:CC:DD:EE:FF"),
+    node("bluez_output.AA_BB_CC_DD_EE_FF.2", "Audio/Sink", address="AA:BB:CC:DD:EE:FF"),
+    node("bluez_input.F4_A3_10_72_6D_75.3", "Audio/Source", address=MAC.lower()),
+    node("bluez_output.F4_A3_10_72_6D_75.4", "Audio/Sink"),
+]
+
+
+def test_nodes_are_found_by_the_phones_address_and_direction():
+    assert recording.find_nodes(IPHONE, MAC) == ("bluez_input.F4_A3_10_72_6D_75.0",
+                                                 "bluez_output.F4_A3_10_72_6D_75.1")
+    assert recording.find_nodes(OTHER, MAC) == ("bluez_input.F4_A3_10_72_6D_75.3",
+                                                "bluez_output.F4_A3_10_72_6D_75.4")
+    assert recording.find_nodes(OTHER, "aa:bb:cc:dd:ee:ff")[0] == "bluez_input.AA_BB_CC_DD_EE_FF.2"
+
+
+def test_a_call_node_wins_over_a_media_node_of_the_same_phone():
+    media = node("bluez_output.F4_A3_10_72_6D_75.9", "Audio/Sink", profile="a2dp-sink")
+    nodes = [media] + IPHONE
+    assert recording.find_nodes(nodes, MAC)[1] == "bluez_output.F4_A3_10_72_6D_75.1"
+
+
+def test_a_missing_node_is_a_short_error():
+    for objects in ([], IPHONE[:3], IPHONE[:2] + IPHONE[3:], OTHER[:2]):
+        with pytest.raises(RecordingError, match="Couldn't start recording"):
+            recording.find_nodes(objects, MAC)
+
+
 class FakeProc:
     """Stands in for pw-record: writes a short file when told to stop, as the real one does."""
     def __init__(self, args, samples):
@@ -41,45 +88,47 @@ def recorder(tmp_path):
 
     def popen(args, **kwargs):
         # The remote side records 1, 2, 3 and the local side 10, 20.
-        proc = FakeProc(args, [1, 2, 3] if "bluez_input" in " ".join(args) else [10, 20])
+        proc = FakeProc(args, [1, 2, 3] if "input" in " ".join(args) else [10, 20])
         procs.append(proc)
         return proc
 
     rec = Recorder(tmp_path / "rec", popen=popen, which=lambda name: "/usr/bin/" + name,
-                   now=lambda: datetime(2026, 11, 29, 12, 30, 5))
+                   now=lambda: datetime(2026, 11, 29, 12, 30, 5), dump=lambda: IPHONE)
     rec.procs = procs
     return rec
-
-
-def test_node_names_follow_the_phone_address():
-    assert recording.node_names(MAC.lower()) == ("bluez_input.F4_A3_10_72_6D_75.0",
-                                                 "bluez_output.F4_A3_10_72_6D_75.1")
 
 
 def test_recording_both_sides_gives_one_stereo_file(recorder):
     recorder.start(MAC, "Ana Silva")
     assert recorder.active
     voice_in, voice_out = recorder.procs
-    assert "--target" in voice_in.args and "bluez_input.F4_A3_10_72_6D_75.0" in voice_in.args
+    assert voice_in.args[:3] == ["/usr/bin/pw-record", "--target",
+                                 "bluez_input.F4_A3_10_72_6D_75.0"]
     assert "stream.capture.sink=true" in voice_out.args  # the sink is read through its monitor
+    assert "bluez_output.F4_A3_10_72_6D_75.1" in voice_out.args
     path = recorder.stop()
     assert path.name == "2026-11-29_12-30-05_Ana-Silva.wav"
     assert not recorder.active
-    with wave.open(str(path)) as w:
-        assert w.getnchannels() == 2
-        samples = array.array("h", w.readframes(w.getnframes()))
-    assert list(samples) == [1, 10, 2, 20, 3, 0]  # remote left, local right, padded with silence
+    # remote left, local right, padded with silence, nothing else changed
+    assert read_wav(path) == (2, [1, 10, 2, 20, 3, 0])
     assert [p.name for p in path.parent.iterdir()] == [path.name]  # parts are cleaned up
     assert voice_in.signals == [signal.SIGINT]
 
 
-def test_parecord_is_used_when_there_is_no_pw_record(recorder):
-    recorder._which = lambda name: "/usr/bin/parecord" if name == "parecord" else None
-    recorder.start(MAC, "Ana")
-    assert "--device=bluez_output.F4_A3_10_72_6D_75.1.monitor" in recorder.procs[1].args
+def test_recording_uses_the_nodes_of_the_phone_that_is_on_the_call(recorder):
+    recorder._dump = lambda: OTHER
+    recorder.start("AA:BB:CC:DD:EE:FF", "Ana")
+    assert "bluez_input.AA_BB_CC_DD_EE_FF.2" in recorder.procs[0].args
 
 
-def test_no_recorder_installed_is_a_short_error(recorder):
+def test_no_matching_node_records_nothing(recorder):
+    recorder._dump = lambda: OTHER
+    with pytest.raises(RecordingError, match="Couldn't start recording"):
+        recorder.start("11:22:33:44:55:66", "Ana")
+    assert not recorder.active and recorder.procs == []
+
+
+def test_no_pw_record_is_a_short_error(recorder):
     recorder._which = lambda name: None
     with pytest.raises(RecordingError, match="pw-record"):
         recorder.start(MAC, "Ana")
@@ -96,15 +145,30 @@ def test_a_recorder_that_cant_run_leaves_nothing_active(recorder):
     assert not recorder.active
 
 
+def test_the_audio_is_joined_unchanged_in_chunks(tmp_path, monkeypatch):
+    monkeypatch.setattr(recording, "CHUNK", 4)  # several chunks, the last one short
+    remote, local, out = tmp_path / "r.wav", tmp_path / "l.wav", tmp_path / "out.wav"
+    left = [100 * n for n in range(1, 11)]
+    right = [-n for n in range(1, 8)]  # shorter: padded with silence at the end
+    write_wav(remote, left)
+    write_wav(local, right)
+    recording.join(remote, local, out)
+    expected = []
+    for n in range(10):
+        expected += [left[n], right[n] if n < 7 else 0]
+    assert read_wav(out) == (2, expected)
+
+
 def test_a_broken_part_becomes_silence(tmp_path):
     good, out = tmp_path / "good.wav", tmp_path / "out.wav"
     write_wav(good, [5, 6])
     (tmp_path / "bad.wav").write_bytes(b"not a wav")
     recording.join(good, tmp_path / "bad.wav", out)
-    with wave.open(str(out)) as w:
-        assert list(array.array("h", w.readframes(2))) == [5, 0, 6, 0]
+    assert read_wav(out) == (2, [5, 0, 6, 0])
+    nothing = tmp_path / "nothing.wav"
     with pytest.raises(RecordingError):
-        recording.join(tmp_path / "bad.wav", tmp_path / "missing.wav", out)
+        recording.join(tmp_path / "bad.wav", tmp_path / "missing.wav", nothing)
+    assert not nothing.exists()
 
 
 def test_a_new_recording_can_start_while_the_last_one_is_finishing(recorder):
@@ -125,37 +189,3 @@ def test_listing_shows_finished_recordings_newest_first(recorder):
     found = recording.listing(recorder.folder)
     shown = [(r["caller"], r["when"], r["seconds"]) for r in found]
     assert shown == [("Ana Silva", "2026-11-29 12:30", 0)]
-
-
-def test_the_quieter_side_is_raised_a_little_above_the_louder(tmp_path):
-    loud, quiet, out = tmp_path / "loud.wav", tmp_path / "quiet.wav", tmp_path / "out.wav"
-    write_wav(loud, [8000, -8000] * 400)
-    write_wav(quiet, [1000, -1000] * 400)  # 18 dB down
-    recording.join(loud, quiet, out)
-    with wave.open(str(out)) as w:
-        samples = array.array("h", w.readframes(w.getnframes()))
-    assert samples[0] == 8000  # the remote side is left alone
-    assert 11100 <= samples[1] <= 11200  # yours lands +3 dB above it (8000 * 1.4)
-
-
-def test_a_louder_local_side_is_not_touched_and_the_remote_side_matches_it(tmp_path):
-    remote, local, out = tmp_path / "r.wav", tmp_path / "l.wav", tmp_path / "out.wav"
-    write_wav(remote, [2000, -2000] * 400)
-    write_wav(local, [8000, -8000] * 400)
-    recording.join(remote, local, out)
-    with wave.open(str(out)) as w:
-        samples = array.array("h", w.readframes(w.getnframes()))
-    assert samples[1] == 8000 and 7900 <= samples[0] <= 8000
-
-
-def test_gain_is_capped_and_never_clips():
-    loud = array.array("h", [20000, -20000] * 400)
-    out = recording.match(array.array("h", [100, -100] * 400), loud)
-    assert max(out) == int(100 * recording.MAX_GAIN)  # 16x  # the cap, not the match, decides here
-    peaky = recording.match(array.array("h", [3000] + [300, -300] * 400), loud)
-    assert max(peaky) <= 32000
-
-
-def test_silence_is_not_amplified():
-    silent = array.array("h", [3, -2] * 400)
-    assert recording.match(silent, array.array("h", [9000, -9000] * 400)) is silent

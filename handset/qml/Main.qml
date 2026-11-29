@@ -70,17 +70,6 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.backend.setUseContacts(checked)
             },
             Kirigami.Action {
-                text: "Record Calls Automatically"
-                icon.name: "media-record"
-                checkable: true
-                checked: root.backend.recordCalls
-                displayHint: Kirigami.DisplayHint.AlwaysHide
-                onTriggered: {
-                    root.backend.setRecordCalls(checked)
-                    checked = Qt.binding(() => root.backend.recordCalls)
-                }
-            },
-            Kirigami.Action {
                 text: "Disconnect Phone"
                 icon.name: "network-disconnect"
                 visible: root.backend.connected

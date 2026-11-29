@@ -120,8 +120,6 @@ class Backend(QObject):
 
     recording = Property(bool, lambda self: self._recording_call is not None, notify=changed)
     recordingSince = Property("qlonglong", lambda self: self._recording_since, notify=changed)
-    recordCalls = Property(bool, lambda self: self.settings.value("recordCalls", False, bool),
-                           notify=changed)
     recordings = Property("QVariantList", lambda self: self._recordings, notify=recordingsChanged)
 
     @Property("QVariantList", notify=changed)
@@ -161,11 +159,11 @@ class Backend(QObject):
 
     def _update_recording(self, calls):
         try:
-            active = [c for c in calls if c.state == "active"]
-            if self._recording_call and not any(c.path == self._recording_call for c in calls):
+            # The file is named after this call: when it's on hold, or a different call is
+            # the one being talked on, the recording ends.
+            if self._recording_call and not any(
+                    c.path == self._recording_call and c.state == "active" for c in calls):
                 self._stop_recording()
-            elif not self._recording_call and active and self.recordCalls:
-                self._start_recording(active[0])
         except Exception as e:
             print(f"handset: recording: {e}", file=sys.stderr)
 
@@ -174,7 +172,8 @@ class Backend(QObject):
             self.recorder.start(self.telephony.address(call.phone), call.caller)
         except (RecordingError, DBusErrorResponse) as e:
             print(f"handset: recording: {e}", file=sys.stderr)
-            self.message.emit(str(e) if isinstance(e, RecordingError) else "Couldn't start recording")
+            failure = str(e) if isinstance(e, RecordingError) else "Couldn't start recording"
+            self.message.emit(failure)
             return
         self._recording_call = call.path
         self._recording_since = int(time.time() * 1000)
@@ -393,12 +392,6 @@ class Backend(QObject):
         elif not record and self._recording_call:
             self._stop_recording()
         self.changed.emit()
-
-    @Slot(bool)
-    def setRecordCalls(self, enable):
-        self.settings.setValue("recordCalls", enable)
-        self.changed.emit()
-        self.refresh()
 
     @Slot(str)
     def openRecording(self, path):
