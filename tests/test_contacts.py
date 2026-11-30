@@ -1,4 +1,4 @@
-from handset.contacts import Contacts, match_key, parse_history, parse_vcards
+from handset.contacts import Contacts, match_key, parse_history, parse_vcards, sort_key
 
 VCARDS = """BEGIN:VCARD\r
 VERSION:3.0\r
@@ -70,6 +70,19 @@ def test_parse_reads_names_numbers_and_labels():
         {"number": "912345678", "label": "Telemóvel"},
         {"number": "+351 21 000 0000", "label": "Work"},
     ]
+
+
+def test_names_sort_by_letter_ignoring_accents_and_case():
+    names = ["Zoe", "élio", "Ana", "123 Taxi", "Ølga", "Ána", "Eduardo", "Çesar", "carlos"]
+    assert sorted(names, key=sort_key) == [
+        "Ana", "Ána", "carlos", "Çesar", "Eduardo", "élio", "Zoe", "123 Taxi", "Ølga"]
+
+
+def test_cached_contacts_are_sorted_again(tmp_path):
+    (tmp_path / "contacts.json").write_text(
+        '{"contacts": [{"name": "Zoe", "numbers": []}, {"name": "Élio", "numbers": []}]}',
+        encoding="utf-8")
+    assert [c["name"] for c in Contacts(tmp_path).items] == ["Élio", "Zoe"]
 
 
 def test_numbers_match_with_or_without_country_code():

@@ -6,6 +6,14 @@ All notable changes to Handset are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An A–Z index along the side of All contacts: tap or drag over a letter to jump to its first contact. Only letters that have contacts are shown.
+
+### Fixed
+
+- Names that start with an accent, like Élio or Ána, now sort with the E's and A's instead of after Z. Names that start with a digit or another script are listed together under # at the end.
+
 ## [0.1.2] - 2026-11-28
 
 ### Fixed
