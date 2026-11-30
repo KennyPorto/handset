@@ -115,6 +115,14 @@ def test_recording_both_sides_gives_one_stereo_file(recorder):
     assert voice_in.signals == [signal.SIGINT]
 
 
+def test_recording_never_falls_back_to_another_node(recorder):
+    recorder.start(MAC, "Ana Silva")
+    for proc in recorder.procs:
+        assert "node.dont-fallback=true" in proc.args
+        assert "node.dont-reconnect=true" in proc.args
+    recorder.stop()
+
+
 def test_recording_uses_the_nodes_of_the_phone_that_is_on_the_call(recorder):
     recorder._dump = lambda: OTHER
     recorder.start("AA:BB:CC:DD:EE:FF", "Ana")

@@ -77,7 +77,10 @@ def slug(text):
 
 def command(tool, node, is_sink, path):
     """The argument list that records one node to a mono 16 bit .wav file."""
-    args = [tool, "--target", node, "--rate", str(RATE), "--channels", "1", "--format", "s16"]
+    args = [tool, "--target", node, "--rate", str(RATE), "--channels", "1", "--format", "s16",
+            # Never fall back or reconnect: if the node is gone the recording stops, instead
+            # of quietly switching to the default mic or the desktop's playback.
+            "-P", "node.dont-fallback=true", "-P", "node.dont-reconnect=true"]
     if is_sink:  # a sink has no output to read: listen to what is sent into it
         args += ["-P", "stream.capture.sink=true"]
     return args + [str(path)]
