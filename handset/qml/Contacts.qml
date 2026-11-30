@@ -45,9 +45,21 @@ ColumnLayout {
         return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
     }
 
+    // The group a name is listed under; contacts.sort_key() sorts the same way.
     function letter(name) {
-        const first = fold(name).charAt(0).toUpperCase()
-        return /[A-Z]/.test(first) ? first : "#"
+        const first = fold(name).charAt(0)
+        return /^[a-z]$/.test(first) ? first.toUpperCase() : "#"
+    }
+
+    // The letters that have contacts, each with where its contacts start in the list.
+    readonly property var letters: {
+        const result = []
+        all.forEach((c, i) => {
+            const l = letter(c.name)
+            if (result.length === 0 || result[result.length - 1].letter !== l)
+                result.push({ letter: l, index: i })
+        })
+        return result
     }
 
     // Recent entries carry one number; contacts can have several.
@@ -149,201 +161,264 @@ ColumnLayout {
         onClicked: root.showAll = false
     }
 
-    QQC2.ScrollView {
+    RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: !root.empty && !(root.searching && root.found.length === 0)
+        spacing: 0
 
-        ListView {
-            id: list
-            model: root.searching ? root.found : root.showAll ? root.all : folded.recent ? [] : root.recent
-            clip: true
-            reuseItems: true
-            keyNavigationEnabled: true
-            onModelChanged: positionViewAtBeginning()
-            Keys.onUpPressed: event => {
-                if (currentIndex === 0) search.forceActiveFocus()
-                else event.accepted = false
-            }
+        QQC2.ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
 
-            header: ColumnLayout {
-                width: ListView.view.width
-                visible: !root.searching
-                height: visible ? implicitHeight : 0
-                // ListView keeps its scroll position when the header grows (favourites
-                // arriving, or coming back from the full list), which hides the header.
-                onHeightChanged: list.positionViewAtBeginning()
-                spacing: 0
-
-                Kirigami.ListSectionHeader {
-                    Layout.fillWidth: true
-                    visible: !root.showAll && root.favourites.length > 0
-                    text: "Favourites"
-                    Accessible.role: Accessible.Button
-                    Accessible.description: folded.favourites ? "Expand" : "Collapse"
-                    onClicked: folded.favourites = !folded.favourites
-                    Kirigami.Icon {
-                        implicitWidth: Kirigami.Units.iconSizes.small
-                        implicitHeight: implicitWidth
-                        source: folded.favourites ? "arrow-down" : "arrow-up"
-                        opacity: 0.6
-                    }
+            ListView {
+                id: list
+                model: root.searching ? root.found : root.showAll ? root.all : folded.recent ? [] : root.recent
+                clip: true
+                reuseItems: true
+                keyNavigationEnabled: true
+                onModelChanged: positionViewAtBeginning()
+                Keys.onUpPressed: event => {
+                    if (currentIndex === 0) search.forceActiveFocus()
+                    else event.accepted = false
                 }
 
-                GridLayout {
-                    id: grid
-                    readonly property real tile: Kirigami.Units.gridUnit * 4.5
-                    Layout.fillWidth: true
-                    Layout.topMargin: Kirigami.Units.smallSpacing
-                    Layout.bottomMargin: Kirigami.Units.largeSpacing
-                    visible: !root.showAll && !folded.favourites && root.favourites.length > 0
-                    columns: Math.max(1, Math.floor(width / tile))
-                    rowSpacing: Kirigami.Units.largeSpacing
-                    columnSpacing: 0
+                header: ColumnLayout {
+                    width: ListView.view.width
+                    visible: !root.searching
+                    height: visible ? implicitHeight : 0
+                    // ListView keeps its scroll position when the header grows (favourites
+                    // arriving, or coming back from the full list), which hides the header.
+                    onHeightChanged: list.positionViewAtBeginning()
+                    spacing: 0
 
-                    Repeater {
-                        model: root.favourites
-
-                        delegate: QQC2.AbstractButton {
-                            id: tile
-                            required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: content.implicitHeight + Kirigami.Units.smallSpacing * 2
-                            Accessible.name: "Call " + modelData.name
-                            onClicked: root.call(modelData, tile)
-
-                            background: Rectangle {
-                                radius: Kirigami.Units.cornerRadius * 2
-                                color: tile.down ? Kirigami.Theme.alternateBackgroundColor
-                                     : tile.hovered ? Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.6)
-                                     : "transparent"
-                                border.width: tile.visualFocus ? 2 : 0
-                                border.color: Kirigami.Theme.focusColor
-                            }
-
-                            contentItem: ColumnLayout {
-                                id: content
-                                spacing: Kirigami.Units.smallSpacing
-                                Avatar {
-                                    name: tile.modelData.name
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredWidth: Kirigami.Units.gridUnit * 3
-                                    Layout.preferredHeight: Layout.preferredWidth
-                                }
-                                QQC2.Label {
-                                    Layout.fillWidth: true
-                                    Layout.maximumWidth: grid.tile
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: tile.modelData.name.split(/\s+/)[0]
-                                    font: Kirigami.Theme.smallFont
-                                    horizontalAlignment: Text.AlignHCenter
-                                    elide: Text.ElideRight
-                                }
-                            }
+                    Kirigami.ListSectionHeader {
+                        Layout.fillWidth: true
+                        visible: !root.showAll && root.favourites.length > 0
+                        text: "Favourites"
+                        Accessible.role: Accessible.Button
+                        Accessible.description: folded.favourites ? "Expand" : "Collapse"
+                        onClicked: folded.favourites = !folded.favourites
+                        Kirigami.Icon {
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: implicitWidth
+                            source: folded.favourites ? "arrow-down" : "arrow-up"
+                            opacity: 0.6
                         }
                     }
-                }
 
-                Kirigami.ListSectionHeader {
-                    Layout.fillWidth: true
-                    visible: !root.showAll && root.recent.length > 0
-                    text: "Recent"
-                    Accessible.role: Accessible.Button
-                    Accessible.description: folded.recent ? "Expand" : "Collapse"
-                    onClicked: folded.recent = !folded.recent
-                    Kirigami.Icon {
-                        implicitWidth: Kirigami.Units.iconSizes.small
-                        implicitHeight: implicitWidth
-                        source: folded.recent ? "arrow-down" : "arrow-up"
-                        opacity: 0.6
-                    }
-                }
-            }
+                    GridLayout {
+                        id: grid
+                        readonly property real tile: Kirigami.Units.gridUnit * 4.5
+                        Layout.fillWidth: true
+                        Layout.topMargin: Kirigami.Units.smallSpacing
+                        Layout.bottomMargin: Kirigami.Units.largeSpacing
+                        visible: !root.showAll && !folded.favourites && root.favourites.length > 0
+                        columns: Math.max(1, Math.floor(width / tile))
+                        rowSpacing: Kirigami.Units.largeSpacing
+                        columnSpacing: 0
 
-            delegate: ColumnLayout {
-                id: row
+                        Repeater {
+                            model: root.favourites
 
-                required property var modelData
-                required property int index
-                readonly property var numbers: root.numbersOf(modelData)
-                readonly property bool isCall: modelData.when !== undefined
-                readonly property bool missed: modelData.kind === "missed"
-                readonly property bool firstOfLetter: index === 0
-                    || root.letter(root.all[index - 1]?.name ?? "") !== root.letter(modelData.name)
-
-                width: ListView.view.width
-                spacing: 0
-
-                Kirigami.ListSectionHeader {
-                    Layout.fillWidth: true
-                    visible: root.showAll && !root.searching && row.firstOfLetter
-                    text: root.letter(row.modelData.name)
-                }
-
-                QQC2.ItemDelegate {
-                    id: item
-                    Layout.fillWidth: true
-                    highlighted: row.ListView.isCurrentItem && list.activeFocus
-                    Accessible.name: (row.modelData.name || row.numbers[0].number) + ", " + subtitle.text
-                    Accessible.description: "Call"
-                    onClicked: root.call(row.modelData, button)
-                    Keys.onReturnPressed: root.call(row.modelData, button)
-
-                    contentItem: RowLayout {
-                        spacing: Kirigami.Units.largeSpacing
-
-                        Avatar {
-                            name: row.modelData.name
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-
-                            QQC2.Label {
+                            delegate: QQC2.AbstractButton {
+                                id: tile
+                                required property var modelData
                                 Layout.fillWidth: true
-                                text: row.modelData.name || row.numbers[0].number
-                                color: row.missed ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-                                elide: Text.ElideRight
-                            }
-                            RowLayout {
-                                spacing: Kirigami.Units.smallSpacing
-                                Kirigami.Icon {
-                                    visible: row.isCall
-                                    implicitWidth: Kirigami.Units.iconSizes.small * 0.8
-                                    implicitHeight: implicitWidth
-                                    source: row.missed ? "call-missed"
-                                          : row.modelData.kind === "dialed" ? "call-outgoing" : "call-incoming"
-                                    isMask: true
-                                    color: row.missed ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-                                    opacity: row.missed ? 1 : 0.7
+                                implicitHeight: content.implicitHeight + Kirigami.Units.smallSpacing * 2
+                                Accessible.name: "Call " + modelData.name
+                                onClicked: root.call(modelData, tile)
+
+                                background: Rectangle {
+                                    radius: Kirigami.Units.cornerRadius * 2
+                                    color: tile.down ? Kirigami.Theme.alternateBackgroundColor
+                                         : tile.hovered ? Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.6)
+                                         : "transparent"
+                                    border.width: tile.visualFocus ? 2 : 0
+                                    border.color: Kirigami.Theme.focusColor
                                 }
-                                QQC2.Label {
-                                    id: subtitle
-                                    Layout.fillWidth: true
-                                    text: row.isCall
-                                        ? (row.modelData.name ? row.numbers[0].number + " · " : "") + root.when(row.modelData.when)
-                                        : row.numbers[0].label + " · " + row.numbers[0].number
-                                          + (row.numbers.length > 1 ? "  +" + (row.numbers.length - 1) : "")
-                                    font: Kirigami.Theme.smallFont
-                                    opacity: 0.7
-                                    elide: Text.ElideRight
+
+                                contentItem: ColumnLayout {
+                                    id: content
+                                    spacing: Kirigami.Units.smallSpacing
+                                    Avatar {
+                                        name: tile.modelData.name
+                                        Layout.alignment: Qt.AlignHCenter
+                                        Layout.preferredWidth: Kirigami.Units.gridUnit * 3
+                                        Layout.preferredHeight: Layout.preferredWidth
+                                    }
+                                    QQC2.Label {
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: grid.tile
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: tile.modelData.name.split(/\s+/)[0]
+                                        font: Kirigami.Theme.smallFont
+                                        horizontalAlignment: Text.AlignHCenter
+                                        elide: Text.ElideRight
+                                    }
                                 }
                             }
                         }
+                    }
 
-                        QQC2.ToolButton {
-                            id: button
-                            icon.name: "call-start"
-                            icon.color: Kirigami.Theme.positiveTextColor
-                            display: QQC2.AbstractButton.IconOnly
-                            text: "Call " + (row.modelData.name || row.numbers[0].number)
-                            focusPolicy: Qt.NoFocus
-                            opacity: item.hovered || item.highlighted ? 1 : 0.55
-                            onClicked: root.call(row.modelData, button)
+                    Kirigami.ListSectionHeader {
+                        Layout.fillWidth: true
+                        visible: !root.showAll && root.recent.length > 0
+                        text: "Recent"
+                        Accessible.role: Accessible.Button
+                        Accessible.description: folded.recent ? "Expand" : "Collapse"
+                        onClicked: folded.recent = !folded.recent
+                        Kirigami.Icon {
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: implicitWidth
+                            source: folded.recent ? "arrow-down" : "arrow-up"
+                            opacity: 0.6
                         }
                     }
                 }
+
+                delegate: ColumnLayout {
+                    id: row
+
+                    required property var modelData
+                    required property int index
+                    readonly property var numbers: root.numbersOf(modelData)
+                    readonly property bool isCall: modelData.when !== undefined
+                    readonly property bool missed: modelData.kind === "missed"
+                    readonly property bool firstOfLetter: index === 0
+                        || root.letter(root.all[index - 1]?.name ?? "") !== root.letter(modelData.name)
+
+                    width: ListView.view.width
+                    spacing: 0
+
+                    Kirigami.ListSectionHeader {
+                        Layout.fillWidth: true
+                        visible: root.showAll && !root.searching && row.firstOfLetter
+                        text: root.letter(row.modelData.name)
+                    }
+
+                    QQC2.ItemDelegate {
+                        id: item
+                        Layout.fillWidth: true
+                        highlighted: row.ListView.isCurrentItem && list.activeFocus
+                        Accessible.name: (row.modelData.name || row.numbers[0].number) + ", " + subtitle.text
+                        Accessible.description: "Call"
+                        onClicked: root.call(row.modelData, button)
+                        Keys.onReturnPressed: root.call(row.modelData, button)
+
+                        contentItem: RowLayout {
+                            spacing: Kirigami.Units.largeSpacing
+
+                            Avatar {
+                                name: row.modelData.name
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: row.modelData.name || row.numbers[0].number
+                                    color: row.missed ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                                    elide: Text.ElideRight
+                                }
+                                RowLayout {
+                                    spacing: Kirigami.Units.smallSpacing
+                                    Kirigami.Icon {
+                                        visible: row.isCall
+                                        implicitWidth: Kirigami.Units.iconSizes.small * 0.8
+                                        implicitHeight: implicitWidth
+                                        source: row.missed ? "call-missed"
+                                              : row.modelData.kind === "dialed" ? "call-outgoing" : "call-incoming"
+                                        isMask: true
+                                        color: row.missed ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                                        opacity: row.missed ? 1 : 0.7
+                                    }
+                                    QQC2.Label {
+                                        id: subtitle
+                                        Layout.fillWidth: true
+                                        text: row.isCall
+                                            ? (row.modelData.name ? row.numbers[0].number + " · " : "") + root.when(row.modelData.when)
+                                            : row.numbers[0].label + " · " + row.numbers[0].number
+                                              + (row.numbers.length > 1 ? "  +" + (row.numbers.length - 1) : "")
+                                        font: Kirigami.Theme.smallFont
+                                        opacity: 0.7
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
+
+                            QQC2.ToolButton {
+                                id: button
+                                icon.name: "call-start"
+                                icon.color: Kirigami.Theme.positiveTextColor
+                                display: QQC2.AbstractButton.IconOnly
+                                text: "Call " + (row.modelData.name || row.numbers[0].number)
+                                focusPolicy: Qt.NoFocus
+                                opacity: item.hovered || item.highlighted ? 1 : 0.55
+                                onClicked: root.call(row.modelData, button)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // A–Z along the side of the full list, like a phone's: tap or drag over a letter to
+        // jump to its first contact.
+        Item {
+            id: letterIndex
+            Layout.fillHeight: true
+            implicitWidth: Kirigami.Units.gridUnit * 1.5
+            visible: root.showAll && !root.searching && root.letters.length > 1
+
+            readonly property real cell: Math.min(height / Math.max(1, root.letters.length),
+                                                  Kirigami.Units.gridUnit * 1.4)
+            readonly property real firstY: (height - cell * root.letters.length) / 2
+            property string pressedLetter: ""
+
+            function jump(i) {
+                const entry = root.letters[i]
+                pressedLetter = entry.letter
+                list.positionViewAtIndex(entry.index, ListView.Beginning)
+            }
+
+            function jumpAt(y) {
+                const i = Math.floor((y - firstY) / cell)
+                jump(Math.max(0, Math.min(root.letters.length - 1, i)))
+            }
+
+            Repeater {
+                model: root.letters
+
+                delegate: QQC2.Label {
+                    required property var modelData
+                    required property int index
+                    y: letterIndex.firstY + index * letterIndex.cell
+                    width: letterIndex.width
+                    height: letterIndex.cell
+                    text: modelData.letter
+                    font: Kirigami.Theme.smallFont
+                    color: letterIndex.pressedLetter === modelData.letter ? Kirigami.Theme.highlightColor
+                                                                          : Kirigami.Theme.textColor
+                    opacity: letterIndex.pressedLetter === modelData.letter ? 1 : 0.7
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.letter === "#" ? "Jump to other names"
+                                                              : "Jump to " + modelData.letter
+                    Accessible.onPressAction: letterIndex.jump(index)
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true  // dragging down the letters must not scroll the list
+                onPressed: mouse => letterIndex.jumpAt(mouse.y)
+                onPositionChanged: mouse => { if (pressed) letterIndex.jumpAt(mouse.y) }
+                onReleased: letterIndex.pressedLetter = ""
+                onCanceled: letterIndex.pressedLetter = ""
             }
         }
     }

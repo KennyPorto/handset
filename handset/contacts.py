@@ -7,6 +7,7 @@ them, every lookup just finds nothing and Handset shows numbers.
 import json
 import re
 import time
+import unicodedata
 from pathlib import Path
 
 from jeepney.io.blocking import open_dbus_connection
@@ -30,6 +31,16 @@ LABELS = {"CELL": "Mobile", "HOME": "Home", "WORK": "Work", "MAIN": "Main", "PAG
 def match_key(number):
     """The last 9 digits, so "+351 912 345 678" and "912345678" are the same number."""
     return re.sub(r"\D", "", number)[-9:]
+
+
+def sort_key(name):
+    """Sort like the contact list groups: by letter without accents, so "Élio" sits with
+    the E's, and names that start with anything else (digits, "Ø", other scripts) together
+    under "#" at the end. Matches fold() and letter() in Contacts.qml."""
+    folded = "".join(ch for ch in unicodedata.normalize("NFD", name)
+                     if not unicodedata.combining(ch)).casefold()
+    first = folded[:1]
+    return (not ("a" <= first <= "z"), folded, name)
 
 
 def _unescape(value):
@@ -87,7 +98,7 @@ def parse_vcards(text):
     """
     contacts = [{"name": c["name"], "numbers": c["numbers"]}
                 for c in _cards(text) if c["name"] and c["numbers"]]
-    return sorted(contacts, key=lambda c: c["name"].casefold())
+    return sorted(contacts, key=lambda c: sort_key(c["name"]))
 
 
 def parse_history(text, limit=30):
@@ -118,7 +129,8 @@ class Contacts:
             pass
 
     def _set(self, data):
-        self.items = data.get("contacts", [])
+        # Sorted again in case the cache came from a version that sorted differently.
+        self.items = sorted(data.get("contacts", []), key=lambda c: sort_key(c["name"]))
         self.favourites = data.get("favourites", [])
         self._names = {}
         for contact in self.items + self.favourites:
