@@ -170,6 +170,8 @@ ColumnLayout {
         QQC2.ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The letter index does the scrollbar's job in the full list.
+            QQC2.ScrollBar.vertical.policy: letterIndex.visible ? QQC2.ScrollBar.AlwaysOff : QQC2.ScrollBar.AsNeeded
 
             ListView {
                 id: list
@@ -377,6 +379,12 @@ ColumnLayout {
                                                   Kirigami.Units.gridUnit * 1.4)
             readonly property real firstY: (height - cell * root.letters.length) / 2
             property string pressedLetter: ""
+            property real pressedY: 0
+            // The letter of the contact at the top of the list, highlighted while scrolling.
+            readonly property string currentLetter: {
+                const i = list.indexAt(0, list.contentY + 1)
+                return i >= 0 && root.all[i] ? root.letter(root.all[i].name) : ""
+            }
 
             function jump(i) {
                 const entry = root.letters[i]
@@ -389,20 +397,29 @@ ColumnLayout {
                 jump(Math.max(0, Math.min(root.letters.length - 1, i)))
             }
 
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 2
+                radius: width / 2
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.08)
+                visible: letterIndex.pressedLetter !== ""
+            }
+
             Repeater {
                 model: root.letters
 
                 delegate: QQC2.Label {
                     required property var modelData
                     required property int index
+                    readonly property bool active: modelData.letter === (letterIndex.pressedLetter || letterIndex.currentLetter)
                     y: letterIndex.firstY + index * letterIndex.cell
                     width: letterIndex.width
                     height: letterIndex.cell
                     text: modelData.letter
-                    font: Kirigami.Theme.smallFont
-                    color: letterIndex.pressedLetter === modelData.letter ? Kirigami.Theme.highlightColor
-                                                                          : Kirigami.Theme.textColor
-                    opacity: letterIndex.pressedLetter === modelData.letter ? 1 : 0.7
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.weight: active ? Font.Bold : Font.Normal
+                    color: active ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                    opacity: active ? 1 : 0.6
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     Accessible.role: Accessible.Button
@@ -415,10 +432,34 @@ ColumnLayout {
             MouseArea {
                 anchors.fill: parent
                 preventStealing: true  // dragging down the letters must not scroll the list
-                onPressed: mouse => letterIndex.jumpAt(mouse.y)
-                onPositionChanged: mouse => { if (pressed) letterIndex.jumpAt(mouse.y) }
+                onPressed: mouse => { letterIndex.pressedY = mouse.y; letterIndex.jumpAt(mouse.y) }
+                onPositionChanged: mouse => {
+                    if (!pressed) return
+                    letterIndex.pressedY = Math.max(0, Math.min(height, mouse.y))
+                    letterIndex.jumpAt(mouse.y)
+                }
                 onReleased: letterIndex.pressedLetter = ""
                 onCanceled: letterIndex.pressedLetter = ""
+            }
+
+            // The letter under the finger, shown big beside the index since the finger hides it.
+            Rectangle {
+                readonly property real size: Kirigami.Units.gridUnit * 3.5
+                visible: letterIndex.pressedLetter !== ""
+                width: size
+                height: size
+                radius: size / 2
+                x: -size - Kirigami.Units.largeSpacing
+                y: Math.max(0, Math.min(letterIndex.height - size, letterIndex.pressedY - size / 2))
+                color: Kirigami.Theme.highlightColor
+
+                QQC2.Label {
+                    anchors.centerIn: parent
+                    text: letterIndex.pressedLetter
+                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
+                    font.weight: Font.Bold
+                    color: Kirigami.Theme.highlightedTextColor
+                }
             }
         }
     }

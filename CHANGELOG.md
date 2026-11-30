@@ -8,7 +8,7 @@ All notable changes to Handset are listed here. The format follows
 
 ### Added
 
-- An A–Z index along the side of All contacts: tap or drag over a letter to jump to its first contact. Only letters that have contacts are shown.
+- An A–Z index along the side of All contacts: tap or drag over a letter to jump to its first contact, shown big beside the index while you drag. Only letters that have contacts are shown, and the letter you are at is highlighted.
 
 ### Fixed
 
