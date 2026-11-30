@@ -11,7 +11,7 @@ from jeepney.bus_messages import message_bus
 from jeepney.io.blocking import open_dbus_connection
 from jeepney.wrappers import DBusErrorResponse
 from PySide6.QtCore import Property, QObject, QSettings, QStandardPaths, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import __version__
 from .contacts import Contacts, download
 from .desktop import ACTION_INVOKED, APP_ID, Notifier, request_autostart
+from .recording import Recorder, RecordingError, listing
 from .telephony import ROOT, Bluetooth, Telephony
 
 QML_DIR = Path(__file__).parent / "qml"
@@ -65,9 +66,11 @@ class Backend(QObject):
     ringing = Signal()          # a new call is ringing: bring the window forward
     message = Signal(str)       # short feedback for the user
     contactsChanged = Signal()
+    recordingsChanged = Signal()
     _connect_finished = Signal(str)
     _contacts_finished = Signal(object, bool)  # phonebook (None on failure), asked by the user
     _autostart_finished = Signal(object, bool)  # now on (None: no portal), asked for
+    _recording_finished = Signal(bool)  # a call recording was written (or not)
 
     def __init__(self):
         super().__init__()
@@ -87,9 +90,16 @@ class Backend(QObject):
         self.cache_dir = Path(cache) / "handset"
         self.phonebook = Contacts(self.cache_dir)
         self._syncing = False
+        data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)
+        self.recordings_dir = Path(data) / "handset" / "recordings"
+        self.recorder = Recorder(self.recordings_dir)
+        self._recording_call = None  # path of the call being recorded
+        self._recording_since = 0
+        self._recordings = listing(self.recordings_dir)
         self._connect_finished.connect(self._on_connect_finished)
         self._contacts_finished.connect(self._on_contacts_finished)
         self._autostart_finished.connect(self._on_autostart_finished)
+        self._recording_finished.connect(self._on_recording_finished)
         self.refresh()
 
     # Properties for QML
@@ -107,6 +117,10 @@ class Backend(QObject):
     contacts = Property("QVariantList", lambda self: self.phonebook.items, notify=contactsChanged)
     favourites = Property("QVariantList", lambda self: self.phonebook.favourites, notify=contactsChanged)
     recent = Property("QVariantList", lambda self: self.phonebook.recent, notify=contactsChanged)
+
+    recording = Property(bool, lambda self: self._recording_call is not None, notify=changed)
+    recordingSince = Property("qlonglong", lambda self: self._recording_since, notify=changed)
+    recordings = Property("QVariantList", lambda self: self._recordings, notify=recordingsChanged)
 
     @Property("QVariantList", notify=changed)
     def calls(self):
@@ -137,8 +151,52 @@ class Backend(QObject):
                               for c in calls if c.state == "active"}
         self._answering &= {c.path for c in calls if c.ringing}
         self._update_notifications(calls)
+        self._update_recording(calls)
         self._muted = self._read_muted() if calls else False
         self.changed.emit()
+
+    # Recording is a bonus: whatever goes wrong here must never get in the way of a call.
+
+    def _update_recording(self, calls):
+        try:
+            # The file is named after this call: when it's on hold, or a different call is
+            # the one being talked on, the recording ends.
+            if self._recording_call and not any(
+                    c.path == self._recording_call and c.state == "active" for c in calls):
+                self._stop_recording()
+        except Exception as e:
+            print(f"handset: recording: {e}", file=sys.stderr)
+
+    def _start_recording(self, call):
+        try:
+            self.recorder.start(self.telephony.address(call.phone), call.caller)
+        except (RecordingError, DBusErrorResponse) as e:
+            print(f"handset: recording: {e}", file=sys.stderr)
+            failure = str(e) if isinstance(e, RecordingError) else "Couldn't start recording"
+            self.message.emit(failure)
+            return
+        self._recording_call = call.path
+        self._recording_since = int(time.time() * 1000)
+
+    def _stop_recording(self):
+        self._recording_call = None
+        self._recording_since = 0
+
+        finish = self.recorder.detach()  # a new call can start recording right away
+
+        def work():  # joining the files can take a few seconds on a long call
+            try:
+                self._recording_finished.emit(finish() is not None)
+            except Exception as e:
+                print(f"handset: recording: {e}", file=sys.stderr)
+                self._recording_finished.emit(False)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_recording_finished(self, saved):
+        self._recordings = listing(self.recordings_dir)
+        self.recordingsChanged.emit()
+        self.message.emit("Call recording saved" if saved else "The call recording couldn't be saved")
 
     def _lookup_name(self, phones):
         if not phones:
@@ -326,6 +384,37 @@ class Backend(QObject):
         self.refresh()
 
     @Slot(bool)
+    def setRecording(self, record):
+        """Start or stop recording the call in progress."""
+        if record and not self._recording_call:
+            if call := next((c for c in self._calls if c.state == "active"), None):
+                self._start_recording(call)
+        elif not record and self._recording_call:
+            self._stop_recording()
+        self.changed.emit()
+
+    @Slot(str)
+    def openRecording(self, path):
+        if self._is_recording(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    @Slot()
+    def openRecordingsFolder(self):
+        self.recordings_dir.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.recordings_dir)))
+
+    @Slot(str)
+    def deleteRecording(self, path):
+        if self._is_recording(path):
+            Path(path).unlink(missing_ok=True)
+            self._recordings = listing(self.recordings_dir)
+            self.recordingsChanged.emit()
+
+    def _is_recording(self, path):
+        """QML only ever passes paths from the list, but check before opening or deleting."""
+        return any(r["path"] == path for r in self._recordings)
+
+    @Slot(bool)
     def setAutostart(self, enable):
         def work():  # waits for the user to answer the desktop's dialog
             try:
@@ -377,6 +466,7 @@ def main():
         QQuickStyle.setStyle("org.kde.desktop")
 
     backend = Backend()
+    app.aboutToQuit.connect(backend.recorder.stop)  # finish the file if quitting mid-call
     engine = QQmlApplicationEngine()
     engine.setInitialProperties({"backend": backend})
     engine.load(QUrl.fromLocalFile(str(QML_DIR / "Main.qml")))

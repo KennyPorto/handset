@@ -16,6 +16,8 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   # Contacts, from the phone over Bluetooth (optional)
   - --talk-name=org.bluez.obex
+  # Recording calls: pw-record reads the Bluetooth call audio, and only while recording
+  - --filesystem=xdg-run/pipewire-0
   # Connecting the phone's hands-free profile
   - --system-talk-name=org.bluez
 

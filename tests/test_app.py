@@ -134,3 +134,73 @@ def test_start_at_login_follows_the_desktops_answer(setup, monkeypatch):
     backend.setAutostart(False)
     backend.setAutostart(True)
     assert not backend.autostart and len(messages) == 1
+
+
+def connected_call(backend, phones, state="active", path=PHONE + "/voicecall01"):
+    call = Call(path, "+351912345678", "Ana", state)
+    backend.telephony.state = lambda: (list(phones), [call])
+    backend.telephony.address = lambda phone: "AA:BB:CC:DD:EE:FF"
+    backend.telephony.muted = lambda phone: False
+    return call
+
+
+def test_recording_never_breaks_a_call(setup, monkeypatch):
+    backend, phones, _ = setup
+    phones.append(PHONE)
+    connected_call(backend, phones)
+    messages = []
+    backend.message.connect(messages.append)
+
+    def fail(address, caller):
+        raise app.RecordingError("Couldn't start recording")
+
+    monkeypatch.setattr(backend.recorder, "start", fail)
+    backend.refresh()
+    backend.setRecording(True)  # a missing node is a message, not an exception
+    assert messages == ["Couldn't start recording"] and not backend.recording
+
+    started = []
+    monkeypatch.setattr(backend.recorder, "start", lambda address, caller: started.append(caller))
+    backend.refresh()
+    assert started == [] and not backend.recording  # nothing records by itself
+    backend.setRecording(True)
+    assert started == ["Ana"] and backend.recording
+
+
+def test_recording_stops_when_the_recorded_call_is_no_longer_active(setup, monkeypatch):
+    backend, phones, _ = setup
+    phones.append(PHONE)
+    stopped = []
+    monkeypatch.setattr(backend.recorder, "start", lambda address, caller: None)
+    monkeypatch.setattr(backend.recorder, "detach", lambda: lambda: stopped.append(1))
+    first = PHONE + "/voicecall01"
+    connected_call(backend, phones, "active", first)
+    backend.refresh()
+    backend.setRecording(True)
+    assert backend.recording
+
+    connected_call(backend, phones, "active", first)
+    backend.refresh()
+    assert backend.recording and stopped == []  # still the same call
+
+    connected_call(backend, phones, "held", first)  # a second call took over
+    backend.refresh()
+    assert not backend.recording and stopped == [1]
+
+    connected_call(backend, phones, "active", first)  # resuming doesn't restart by itself
+    backend.refresh()
+    assert not backend.recording
+
+
+def test_recording_stops_when_the_call_ends(setup, monkeypatch):
+    backend, phones, _ = setup
+    phones.append(PHONE)
+    stopped = []
+    monkeypatch.setattr(backend.recorder, "start", lambda address, caller: None)
+    monkeypatch.setattr(backend.recorder, "detach", lambda: lambda: stopped.append(1))
+    connected_call(backend, phones)
+    backend.refresh()
+    backend.setRecording(True)
+    backend.telephony.state = lambda: (list(phones), [])
+    backend.refresh()
+    assert not backend.recording and stopped == [1]

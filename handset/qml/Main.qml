@@ -13,7 +13,7 @@ Kirigami.ApplicationWindow {
         const calls = backend.calls
         return calls.find(c => c.ringing) ?? calls[0] ?? null
     }
-    property string view: "keypad"   // or "contacts", when there's no call
+    property string view: "keypad"   // or "contacts" or "recordings", when there's no call
     readonly property bool idle: backend.connected && currentCall === null
 
     title: currentCall ? currentCall.caller : "Handset"
@@ -134,6 +134,12 @@ Kirigami.ApplicationWindow {
             onDial: number => root.backend.dial(number)
         }
 
+        Recordings {
+            anchors.fill: parent
+            visible: root.idle && root.view === "recordings"
+            backend: root.backend
+        }
+
         footer: Kirigami.NavigationTabBar {
             visible: root.idle
             actions: [
@@ -149,6 +155,12 @@ Kirigami.ApplicationWindow {
                     checked: root.view === "contacts"
                     shortcut: StandardKey.Find
                     onTriggered: root.view = "contacts"
+                },
+                Kirigami.Action {
+                    text: "Recordings"
+                    icon.name: "media-record"
+                    checked: root.view === "recordings"
+                    onTriggered: root.view = "recordings"
                 }
             ]
         }
