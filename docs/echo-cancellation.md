@@ -41,6 +41,9 @@ not require extra Handset permissions. Results depend on your microphone, speake
    normally follow the system defaults; check the call's input and output in the sound
    settings during a call if they do not.
 
+   In KDE Plasma's Audio Volume widget, open the menu (☰) and enable **Show Virtual
+   Devices** if these devices are hidden.
+
 To check the underlying microphone, find `Echo-Cancel Capture` in the output of
 `pactl list source-outputs`; its `Source` number corresponds to an entry in
 `pactl list short sources`.
