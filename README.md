@@ -152,6 +152,10 @@ times out if nobody accepts it.
 Open the sound settings during a call and check that the right microphone and output are
 selected.
 
+**The other person hears an echo when I use speakers.**
+PipeWire can reduce microphone pickup of the speaker audio. See the
+[echo cancellation guide](docs/echo-cancellation.md) for a system-wide setup.
+
 ## Privacy
 
 Handset doesn't use the network. Caller numbers stay between your phone, your PC and the
