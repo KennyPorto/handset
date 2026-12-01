@@ -41,3 +41,14 @@ Disabling the service leaves the echo-cancelled devices available for manual use
 To remove the example files too, delete `~/.local/libexec/handset-call-echo` and
 `~/.config/systemd/user/handset-call-echo.service`, then run
 `systemctl --user daemon-reload`.
+
+## Testing the example
+
+`test_handset_call_echo.py` is an optional developer test for the routing helper.
+It simulates call streams to check routing, restoration and manual device changes;
+it does not place calls or change your audio settings. It is not needed to run the
+service. From a repository checkout with PyGObject installed, run:
+
+```sh
+/usr/bin/python3 docs/examples/test_handset_call_echo.py
+```
