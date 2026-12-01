@@ -72,6 +72,13 @@ Package names vary by distribution. If the devices do not appear, check the Pipe
 service log with `journalctl --user -u pipewire -b` for a module or plugin loading error.
 This setup was tested with PipeWire 1.6.0; the module is also available in upstream 1.4.
 
+## Automatically route phone calls
+
+For an optional example that routes Bluetooth phone-call audio through the virtual
+devices without changing system defaults, see [automatic call routing](examples/README.md).
+It runs as a separate user service and does not modify Handset. This is an experimental
+setup; check both call directions and the underlying devices with a test call.
+
 ## Turn it off
 
 In the sound settings, select your regular microphone and speakers again. To remove the

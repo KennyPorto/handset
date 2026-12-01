@@ -1,0 +1,159 @@
+#!/usr/bin/python3
+"""Route Bluetooth phone call streams through the user's PipeWire echo filter."""
+import json
+import signal
+import subprocess
+import sys
+import time
+
+from gi.repository import Gio, GLib
+
+SERVICE = "org.pipewire.Telephony"
+ROOT = "/org/pipewire/Telephony"
+SINK = "handset.echo-cancel.sink"
+SOURCE = "handset.echo-cancel.source"
+CALL_STATES = {"dialing", "alerting", "active", "held"}
+
+
+def pactl(*args):
+    result = subprocess.run(["pactl", *map(str, args)], check=True,
+                            capture_output=True, text=True, timeout=5)
+    return result.stdout.strip()
+
+
+def listing(kind):
+    return json.loads(pactl("-f", "json", "list", kind))
+
+
+def dbus(bus, path, interface, method, params=None):
+    return bus.call_sync(SERVICE, path, interface, method, params, None,
+                         Gio.DBusCallFlags.NONE, 3000, None).unpack()
+
+
+def active_phones(bus):
+    (modems,) = dbus(bus, ROOT, "org.ofono.Manager", "GetModems")
+    addresses = set()
+    for path, _ in entries(modems):
+        (calls,) = dbus(bus, path, "org.ofono.VoiceCallManager", "GetCalls")
+        if any(props.get("State") in CALL_STATES for _, props in entries(calls)):
+            (address,) = dbus(bus, path, "org.freedesktop.DBus.Properties", "Get",
+                              GLib.Variant("(ss)", ("org.pipewire.Telephony.AudioGateway1", "Address")))
+            addresses.add(address.upper())
+    return addresses
+
+
+def entries(objects):
+    return objects.items() if isinstance(objects, dict) else objects
+
+
+def phone_streams(streams, addresses):
+    return [s for s in streams if s.get("properties", {}).get("api.bluez5.profile") == "headset-audio-gateway"
+            and s.get("properties", {}).get("api.bluez5.address", "").upper() in addresses]
+
+
+class Router:
+    def __init__(self):
+        self.saved = {}  # (kind, stream index) -> original device name
+        self.blocked = set()
+        self.mismatches = {}
+
+    def restore(self):
+        for (kind, index), old in list(self.saved.items()):
+            try:
+                streams = listing(kind + "s")
+                devices = listing("sinks" if kind == "sink-input" else "sources")
+                prop = "sink" if kind == "sink-input" else "source"
+                target = SINK if kind == "sink-input" else SOURCE
+                target_ids = {d["index"] for d in devices if d["name"] == target}
+                if any(s["index"] == index and s[prop] in target_ids for s in streams):
+                    pactl("move-" + kind, index, old)
+            except (subprocess.SubprocessError, OSError, ValueError) as exc:
+                print(f"Could not restore {kind} {index}: {exc}", flush=True)
+        self.saved.clear()
+        self.mismatches.clear()
+
+    def update(self, addresses):
+        if not addresses:
+            if self.saved:
+                self.restore()
+                print("Call ended; restored call audio", flush=True)
+            self.blocked.clear()
+            return
+        sinks, sources = listing("sinks"), listing("sources")
+        outputs, inputs = listing("sink-inputs"), listing("source-outputs")
+        targets = {"sink-input": (SINK, sinks, outputs, "sink"),
+                   "source-output": (SOURCE, sources, inputs, "source")}
+        if not all(any(d["name"] == target for d in devices)
+                   for target, devices, _, _ in targets.values()):
+            raise RuntimeError("Echo-cancelled devices are unavailable")
+        # Wait for both directions before changing either one.
+        for address in addresses:
+            if address in self.blocked:
+                continue
+            pairs = []
+            for kind, (target, devices, streams, prop) in targets.items():
+                matches = phone_streams(streams, {address})
+                if len(matches) != 1:
+                    break
+                stream = matches[0]
+                device = next((d for d in devices if d["index"] == stream[prop]), None)
+                if device is None:
+                    break
+                pairs.append((kind, target, stream, device))
+            if len(pairs) != 2:
+                continue
+            changed = False
+            for kind, target, stream, device in pairs:
+                key = (kind, stream["index"])
+                if key in self.saved and device["name"] != target:
+                    self.mismatches[key] = self.mismatches.get(key, 0) + 1
+                    changed |= self.mismatches[key] >= 3
+                else:
+                    self.mismatches.pop(key, None)
+            if changed:
+                self.restore()
+                self.blocked.add(address)
+                print("Call audio changed manually; automatic routing paused for this call", flush=True)
+                continue
+            for kind, target, stream, device in pairs:
+                key = (kind, stream["index"])
+                if key not in self.saved and device["name"] != target:
+                    self.saved[key] = device["name"]
+                    try:
+                        pactl("move-" + kind, stream["index"], target)
+                    except Exception:
+                        self.restore()
+                        raise
+                    print(f"Routed {kind} through echo cancellation", flush=True)
+
+
+def main():
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    router = Router()
+    running = True
+
+    def stop(_signal, _frame):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    last_error = None
+    print("Watching for Bluetooth phone calls", flush=True)
+    try:
+        while running:
+            try:
+                router.update(active_phones(bus))
+                last_error = None
+            except (GLib.Error, subprocess.SubprocessError, OSError, ValueError, RuntimeError) as exc:
+                message = str(exc)
+                if message != last_error:
+                    print(f"Waiting to route call audio: {message}", file=sys.stderr, flush=True)
+                    last_error = message
+            time.sleep(1)
+    finally:
+        router.restore()
+
+
+if __name__ == "__main__":
+    main()
