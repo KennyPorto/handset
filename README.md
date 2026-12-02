@@ -11,6 +11,7 @@
   <img src="docs/screenshots/call.png" width="280" alt="A call in progress">
   <img src="docs/screenshots/dialer.png" width="280" alt="The dial pad">
   <img src="docs/screenshots/contacts.png" width="280" alt="Favourites and recent calls">
+  <img src="docs/screenshots/all-contacts.png" width="280" alt="All contacts with an A–Z index">
 </p>
 
 I spend most of the day at my desk with a headset on. When my phone rings, I don't want to
