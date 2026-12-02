@@ -7,6 +7,10 @@
 <p align="center">Answer your phone calls on your PC.</p>
 
 <p align="center">
+  <img src="docs/screenshots/demo.gif" width="380" alt="Handset answering a call: browse contacts, answer, mute and hang up">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/incoming.png" width="280" alt="An incoming call in Handset">
   <img src="docs/screenshots/call.png" width="280" alt="A call in progress">
   <img src="docs/screenshots/dialer.png" width="280" alt="The dial pad">

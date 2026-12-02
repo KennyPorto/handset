@@ -51,8 +51,8 @@ can read. The vCard file is parsed and deleted straight away, and the result is 
 The sync runs when the phone connects and again when a call ends, so recent calls stay
 current.
 
-Calls are matched to contacts on the last nine digits of the number, so `+351 912 345 678`,
-`00351912345678` and `912345678` are the same person. PipeWire's own `Name` property wins
+Calls are matched to contacts on the last nine digits of the number, so `+1 202 555 0123`,
+`0012025550123` and `2025550123` are the same person. PipeWire's own `Name` property wins
 when the phone sends one.
 
 Everything here is best-effort. If the phone refuses, or there's no `obexd`, the download

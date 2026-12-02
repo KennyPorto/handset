@@ -10,9 +10,9 @@ BEGIN:VCARD\r
 VERSION:3.0\r
 FN:Zé Ninguém\r
 N:Ninguém;Zé;;;\r
-TEL;TYPE=CELL:+351 912 345 678\r
-TEL;TYPE=X-Telemóvel:912345678\r
-TEL;TYPE=WORK,VOICE:+351 21 000 0000\r
+TEL;TYPE=CELL:+1 202 555 0123\r
+TEL;TYPE=X-Telemóvel:2025550123\r
+TEL;TYPE=WORK,VOICE:+1 202 555 0199\r
 END:VCARD\r
 BEGIN:VCARD\r
 VERSION:3.0\r
@@ -35,13 +35,13 @@ HISTORY = """BEGIN:VCARD
 VERSION:3.0
 FN:
 N:
-TEL;TYPE=0:+351912345678
+TEL;TYPE=0:+12025550123
 X-IRMC-CALL-DATETIME;TYPE=RECEIVED:20261120T090000
 END:VCARD
 BEGIN:VCARD
 VERSION:3.0
 FN;CHARSET=UTF-8:
-TEL;TYPE=0:912345678
+TEL;TYPE=0:2025550123
 X-IRMC-CALL-DATETIME;TYPE=MISSED:20261123T134455
 END:VCARD
 BEGIN:VCARD
@@ -55,7 +55,7 @@ END:VCARD
 
 def test_history_keeps_the_latest_call_per_number():
     assert parse_history(HISTORY) == [
-        {"name": "", "number": "912345678", "kind": "missed", "when": "2026-11-23T13:44:55"},
+        {"name": "", "number": "2025550123", "kind": "missed", "when": "2026-11-23T13:44:55"},
         {"name": "Ana Silva", "number": "21 111 22 33", "kind": "dialed", "when": "2026-11-22T18:00:00Z"},
     ]
 
@@ -66,9 +66,9 @@ def test_parse_reads_names_numbers_and_labels():
     assert contacts[0]["numbers"] == [{"number": "21 111 22 33", "label": "Home"}]
     assert contacts[1]["numbers"] == [{"number": "123456789", "label": "Phone"}]
     assert contacts[2]["numbers"] == [
-        {"number": "+351 912 345 678", "label": "Mobile"},
-        {"number": "912345678", "label": "Telemóvel"},
-        {"number": "+351 21 000 0000", "label": "Work"},
+        {"number": "+1 202 555 0123", "label": "Mobile"},
+        {"number": "2025550123", "label": "Telemóvel"},
+        {"number": "+1 202 555 0199", "label": "Work"},
     ]
 
 
@@ -86,19 +86,19 @@ def test_cached_contacts_are_sorted_again(tmp_path):
 
 
 def test_numbers_match_with_or_without_country_code():
-    assert match_key("+351 912 345 678") == match_key("912345678") == "912345678"
+    assert match_key("+1 202 555 0123") == match_key("2025550123") == "025550123"
 
 
 def test_lookup_and_cache_survive_a_restart(tmp_path):
     contacts = Contacts(tmp_path)
-    assert contacts.name_for("912345678") == ""
+    assert contacts.name_for("2025550123") == ""
     contacts.replace({"contacts": parse_vcards(VCARDS), "favourites": [],
                       "recent": parse_history(HISTORY)})
 
     again = Contacts(tmp_path)
-    assert again.name_for("00351912345678") == "Zé Ninguém"
+    assert again.name_for("0012025550123") == "Zé Ninguém"
     assert again.name_for("112") == ""  # short codes never match a contact
-    assert again.recent[0] == {"name": "Zé Ninguém", "number": "912345678",
+    assert again.recent[0] == {"name": "Zé Ninguém", "number": "2025550123",
                                "kind": "missed", "when": "2026-11-23T13:44:55"}
     assert (tmp_path / "contacts.json").stat().st_mode & 0o777 == 0o600
 
