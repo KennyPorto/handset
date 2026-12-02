@@ -95,6 +95,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.1.3" date="2026-12-02">
+      <description>
+        <ul>
+          <li>An A–Z index in All contacts: tap or drag over a letter to jump to it</li>
+          <li>Names that start with an accent now sort with their letter</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-11-28">
       <description>
         <ul>

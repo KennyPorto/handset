@@ -6,9 +6,11 @@ All notable changes to Handset are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-02
+
 ### Added
 
-- An A–Z index along the side of All contacts: tap or drag over a letter to jump to its first contact, shown big beside the index while you drag. Only letters that have contacts are shown, and the letter you are at is highlighted.
+- An A–Z index along the side of All contacts: tap or drag over a letter to jump to its first contact, shown big beside the index while you drag. Only letters that have contacts are shown, and the letter you are at is highlighted. Thanks to WikiCoding.
 
 ### Fixed
 
