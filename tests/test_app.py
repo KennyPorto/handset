@@ -6,7 +6,7 @@ from handset import app
 from handset.telephony import Call
 
 PHONE = "/org/pipewire/Telephony/ag1"
-ANA = {"name": "Ana", "numbers": [{"number": "+351 912 345 678", "label": "Mobile"}]}
+ANA = {"name": "Ana", "numbers": [{"number": "+1 202 555 0123", "label": "Mobile"}]}
 
 
 @pytest.fixture
@@ -115,10 +115,10 @@ def test_dialing_sends_only_the_characters_phones_accept(setup):
     backend.refresh()
     dialed = []
     backend.telephony.dial = lambda phone, number: dialed.append(number)
-    backend.dial("+351 (912) 345-678")
+    backend.dial("+1 (202) 555-0123")
     backend.dial("*#06#")
     backend.dial(" - ")
-    assert dialed == ["+351912345678", "*#06#"]
+    assert dialed == ["+12025550123", "*#06#"]
 
 
 def test_start_at_login_follows_the_desktops_answer(setup, monkeypatch):

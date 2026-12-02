@@ -36,7 +36,7 @@ def test_prop_unwraps_variants_and_falls_back():
 
 @pytest.mark.parametrize("as_dict", [True, False])
 def test_state_lists_calls_of_every_phone(as_dict):
-    calls = {PHONE + "/call1": {"LineIdentification": variant("+351912345678"),
+    calls = {PHONE + "/call1": {"LineIdentification": variant("+12025550123"),
                                "Name": variant(""), "State": variant("incoming")}}
     modems = {PHONE: {}}
     if not as_dict:
@@ -46,7 +46,7 @@ def test_state_lists_calls_of_every_phone(as_dict):
     phones, found = tel.state()
 
     assert phones == [PHONE]
-    assert found == [Call(PHONE + "/call1", "+351912345678", "", "incoming")]
+    assert found == [Call(PHONE + "/call1", "+12025550123", "", "incoming")]
     assert found[0].ringing and found[0].phone == PHONE
 
 
