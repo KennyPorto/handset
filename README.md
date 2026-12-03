@@ -154,7 +154,7 @@ selected.
 
 **The other person hears an echo when I use speakers.**
 PipeWire can reduce microphone pickup of the speaker audio. See the
-[echo cancellation guide](docs/echo-cancellation.md) for a system-wide setup.
+[echo cancellation guide](docs/echo-cancellation.md) for a PipeWire setup.
 
 ## Privacy
 
