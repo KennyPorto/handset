@@ -29,6 +29,7 @@ headset, and the phone's other sounds stay on the phone.
 - Dial pad for outgoing calls
 - Caller names, plus your phone's favourites, recent calls and contacts to call from, if the
   phone shares them (optional)
+- Pick the speaker and microphone calls use, apart from the system default
 - Mute, keypad tones (for menus like "press 1 for…"), call waiting and hold
 - Lives in the system tray and can start when you log in
 - Connects for **calls only**, so your phone's music and videos keep playing on the phone
@@ -79,7 +80,7 @@ flatpak run io.github.kennyporto.Handset
 
 When a call comes in, a notification appears with **Answer** and **Decline**, and the
 Handset window comes to the front. The call audio uses your default microphone and speakers
-or headset, which you can change in the system sound settings at any time.
+or headset, or the ones you pick under **Settings** in the menu.
 
 **Contacts are optional.** To see names instead of numbers, allow contact sharing for this
 PC in the phone's Bluetooth settings (on Android: tap the gear next to the PC, then turn on
@@ -142,6 +143,14 @@ Handset never connects it, but it can't stop the phone from doing so. On the pho
 Bluetooth settings for this PC (on Android: the gear next to it) and turn off **Media audio**.
 Calls and contacts keep working, and the phone's other sound stays on the phone, even after a
 call or meeting ends.
+
+**Calls sound muffled.**
+During a call, the call screen shows the audio quality. *Narrowband (CVSD)* is the old
+telephone quality. The phone picks the best codec both sides support, so check that your
+PipeWire config doesn't limit `bluez5.codecs` for the phone (it should allow `msbc` and
+`lc3_swb`), and that the phone has HD audio for Bluetooth calls turned on, if it has the
+setting. The call itself also has to be wideband: a call to a landline is narrowband whatever
+Bluetooth does.
 
 **Contacts don't show up.**
 Unlock the phone, check that **Contact sharing** is on for this PC, and click **Refresh

@@ -15,6 +15,7 @@ does the Bluetooth hands-free work, and Handset is a front end for it.
 | --- | --- |
 | `handset/telephony.py` | D-Bus calls to PipeWire's telephony service (calls, answer, dial, mute) and to BlueZ (connect the hands-free profile only). No Qt here, so it's easy to test. |
 | `handset/contacts.py` | Fetching the phone's contacts over PBAP through `obexd`, a small vCard reader, and the saved copy used to put names on calls. Also Qt-free. |
+| `handset/audio.py` | Moving the call's audio to the speaker and microphone chosen in Settings, through `pactl`. Also Qt-free. |
 | `handset/desktop.py` | Notifications with Answer/Decline buttons, and the Background portal request for starting at login. |
 | `handset/app.py` | The `Backend` object that QML talks to, the D-Bus signal watcher thread, the tray icon and `main()`. |
 | `handset/qml/` | The interface: `Main.qml` (window, menu and tabs), `CallView.qml`, `Dialer.qml`, `Contacts.qml`, `Keypad.qml`, `CallButton.qml`, `Avatar.qml`. |
@@ -62,6 +63,22 @@ On some systems `obexd` can't read the phone's SDP record (BlueZ 5.87 with kerne
 `setsockopt(L2CAP_OPTIONS): Invalid argument`). Handset then retries on RFCOMM channel 19,
 where Android serves PBAP.
 
+## Call audio devices
+
+During a call PipeWire plays the phone's side as a stream (`bluez_input…`) and records yours as
+another, both linked to the system default devices. If a speaker or microphone is chosen in
+**Settings**, `Backend` checks every two seconds while a call lasts and moves those streams with
+`pactl move-sink-input` and `move-source-output`. The phone opens the call audio a moment after
+the call starts and can reopen it, hence the repeat; streams already in place aren't touched.
+The streams are matched on the phone's Bluetooth address. A chosen device that's unplugged
+falls back to the system default.
+
+Users who never open Settings get the old behaviour: Handset doesn't touch the audio.
+
+The same check reads the call's air codec from the stream's `api.bluez5.codec` property, for
+the quality shown on the call screen. Handset can't choose the codec: PipeWire offers the
+phone the codecs it supports (`AT+BAC`: CVSD, mSBC, LC3-SWB) and the phone picks (`+BCS`).
+
 ## Why these choices
 
 - **jeepney instead of QtDBus.** PySide's QtDBus returns nested D-Bus types such as `a(oa{sv})`
@@ -85,3 +102,4 @@ where Android serves PBAP.
 | `--talk-name=org.freedesktop.Notifications` | Notifications with Answer/Decline buttons (the notification portal doesn't support resident, critical notifications yet) |
 | `--talk-name=org.kde.StatusNotifierWatcher` | Tray icon |
 | `--talk-name=org.bluez.obex` | Fetching contacts from the phone (optional) |
+| `--socket=pulseaudio` | Moving call audio to the devices chosen in Settings (WirePlumber gives Flatpak apps read-only access to PipeWire itself) |

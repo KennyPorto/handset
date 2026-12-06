@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import re
 import sys
 import threading
@@ -17,7 +19,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import __version__
+from . import __version__, audio
 from .contacts import Contacts, download
 from .desktop import ACTION_INVOKED, APP_ID, Notifier, request_autostart
 from .telephony import ROOT, Bluetooth, Telephony
@@ -68,6 +70,8 @@ class Backend(QObject):
     _connect_finished = Signal(str)
     _contacts_finished = Signal(object, bool)  # phonebook (None on failure), asked by the user
     _autostart_finished = Signal(object, bool)  # now on (None: no portal), asked for
+    audioChanged = Signal()
+    _routing_finished = Signal(str, str)  # error message (empty on success), codec label
 
     def __init__(self):
         super().__init__()
@@ -90,6 +94,15 @@ class Backend(QObject):
         self._connect_finished.connect(self._on_connect_finished)
         self._contacts_finished.connect(self._on_contacts_finished)
         self._autostart_finished.connect(self._on_autostart_finished)
+        self._outputs, self._inputs = [], []
+        self._routing = False
+        self._codec = ""  # of the call in progress, once its audio is open
+        self._routing_failed = False  # say so once per call, not every few seconds
+        # The phone opens the call audio a moment after the call starts, and can reopen it
+        # (say, after switching the call to the phone and back), so check while a call lasts.
+        self._route_timer = QTimer(self, interval=2000)
+        self._route_timer.timeout.connect(self.routeAudio)
+        self._routing_finished.connect(self._on_routing_finished)
         self.refresh()
 
     # Properties for QML
@@ -107,6 +120,31 @@ class Backend(QObject):
     contacts = Property("QVariantList", lambda self: self.phonebook.items, notify=contactsChanged)
     favourites = Property("QVariantList", lambda self: self.phonebook.favourites, notify=contactsChanged)
     recent = Property("QVariantList", lambda self: self.phonebook.recent, notify=contactsChanged)
+
+    audioOutput = Property(str, lambda self: self.settings.value("audioOutput", "", str),
+                           notify=audioChanged)
+    audioInput = Property(str, lambda self: self.settings.value("audioInput", "", str),
+                          notify=audioChanged)
+    callQuality = Property(str, lambda self: self._codec, notify=audioChanged)
+    showCallQuality = Property(bool,
+                               lambda self: self.settings.value("showCallQuality", True, bool),
+                               notify=audioChanged)
+    audioOutputs = Property("QVariantList",
+                            lambda self: self._choices("audioOutput", self._outputs),
+                            notify=audioChanged)
+    audioInputs = Property("QVariantList", lambda self: self._choices("audioInput", self._inputs),
+                           notify=audioChanged)
+
+    def _choices(self, key, devices):
+        """The list for a device picker: the system default, every device, and the saved
+        choice even when it's unplugged, so the picker doesn't silently show another one."""
+        items = [{"name": "", "description": "System default"}]
+        items += [{"name": d.name, "description": d.description} for d in devices]
+        saved = self.settings.value(key, "", str)
+        if saved and all(d.name != saved for d in devices):
+            description = self.settings.value(key + "Description", saved, str)
+            items.append({"name": saved, "description": f"{description} (not connected)"})
+        return items
 
     @Property("QVariantList", notify=changed)
     def calls(self):
@@ -138,6 +176,15 @@ class Backend(QObject):
         self._answering &= {c.path for c in calls if c.ringing}
         self._update_notifications(calls)
         self._muted = self._read_muted() if calls else False
+        if calls and not self._route_timer.isActive():
+            self._route_timer.start()
+            self.routeAudio()
+        elif not calls:
+            self._route_timer.stop()
+            self._routing_failed = False
+            if self._codec:
+                self._codec = ""
+                self.audioChanged.emit()
         self.changed.emit()
 
     def _lookup_name(self, phones):
@@ -324,6 +371,87 @@ class Backend(QObject):
             self.phonebook.clear()
         self.contactsChanged.emit()
         self.refresh()
+
+    # Call audio devices
+
+    @Slot()
+    def refreshAudioDevices(self):
+        try:
+            self._outputs, self._inputs = audio.outputs(), audio.inputs()
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as e:
+            print(f"handset: listing audio devices: {e}", file=sys.stderr)
+            self._outputs, self._inputs = [], []
+            self.message.emit("Couldn't list the audio devices")
+        self.audioChanged.emit()
+
+    @Slot(str)
+    def setAudioOutput(self, name):
+        self._choose("audioOutput", name, self._outputs)
+
+    @Slot(bool)
+    def setShowCallQuality(self, show):
+        self.settings.setValue("showCallQuality", show)
+        self.audioChanged.emit()
+
+    @Slot(str)
+    def setAudioInput(self, name):
+        self._choose("audioInput", name, self._inputs)
+
+    def _choose(self, key, name, devices):
+        self.settings.setValue(key, name)
+        device = next((d for d in devices if d.name == name), None)
+        if device:  # remembered to label the choice while the device is unplugged
+            self.settings.setValue(key + "Description", device.description)
+        self.audioChanged.emit()
+        self.routeAudio()  # takes effect on a call in progress, too
+
+    def _audio_chosen(self):
+        return bool(self.audioOutput or self.audioInput)
+
+    @Slot()
+    def routeAudio(self):
+        """Read the call's codec, and move its audio to the chosen devices if any are set."""
+        if self._routing or not self._calls or not self._phones:
+            return
+        # WirePlumber remembers where a stream was moved and puts it back there next time, so
+        # once Handset has moved the call audio it keeps steering it, back to the default too.
+        # Never set up: leave the call audio entirely to the system, as before.
+        move = self._audio_chosen() or self.settings.value("audioRouted", False, bool)
+        try:
+            address = self.telephony.address(self._phones[0])
+        except DBusErrorResponse:
+            return
+        output, microphone = self.audioOutput, self.audioInput
+        self._routing = True
+        if move:
+            self.settings.setValue("audioRouted", True)
+
+        def work():
+            error = ""
+            if move:
+                try:
+                    audio.route(address, output, microphone)
+                except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as e:
+                    print(f"handset: moving call audio: {e}", file=sys.stderr)
+                    error = "Couldn't switch the call to the chosen speaker or microphone"
+            try:
+                codec = audio.codec(address)
+            except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+                codec = ""  # only informative
+            self._routing_finished.emit(error, codec)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_routing_finished(self, error, codec):
+        self._routing = False
+        if not self._calls:
+            codec = ""  # the call ended while this ran
+        if codec != self._codec:
+            self._codec = codec
+            self.audioChanged.emit()
+        if error and not self._routing_failed:
+            self._routing_failed = True
+            self.message.emit(error)
 
     @Slot(bool)
     def setAutostart(self, enable):

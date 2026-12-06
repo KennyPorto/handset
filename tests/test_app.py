@@ -134,3 +134,38 @@ def test_start_at_login_follows_the_desktops_answer(setup, monkeypatch):
     backend.setAutostart(False)
     backend.setAutostart(True)
     assert not backend.autostart and len(messages) == 1
+
+
+def test_audio_choices_include_default_and_unplugged_device(setup, monkeypatch):
+    backend, _, _ = setup
+    monkeypatch.setattr(app.audio, "outputs", lambda: [app.audio.Device("headset", "Headset")])
+    monkeypatch.setattr(app.audio, "inputs", lambda: [])
+    backend.refreshAudioDevices()
+    backend.setAudioOutput("headset")
+    monkeypatch.setattr(app.audio, "outputs", lambda: [])
+    backend.refreshAudioDevices()
+    assert backend.audioOutput == "headset"
+    assert backend.audioOutputs == [{"name": "", "description": "System default"},
+                                    {"name": "headset", "description": "Headset (not connected)"}]
+
+
+def test_call_audio_left_alone_until_a_device_is_chosen(setup, monkeypatch):
+    backend, phones, _ = setup
+    routed = []
+    monkeypatch.setattr(app.audio, "route", lambda *args: routed.append(args))
+    monkeypatch.setattr(app.audio, "codec", lambda address: "Wideband (mSBC)")
+    phones.append(PHONE)
+    backend.refresh()
+    backend._calls = [Call(PHONE + "/call1", "+12025550123", "", "active")]
+    backend.routeAudio()
+    assert routed == []
+    assert backend.callQuality == "Wideband (mSBC)"  # shown even when nothing is moved
+    backend.setAudioInput("mic")
+    assert routed == [("AA:BB:CC:DD:EE:FF", "", "mic")]
+
+
+def test_call_quality_can_be_hidden(setup):
+    backend, _, _ = setup
+    assert backend.showCallQuality  # shown unless turned off
+    backend.setShowCallQuality(False)
+    assert not backend.showCallQuality

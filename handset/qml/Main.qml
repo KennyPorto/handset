@@ -77,6 +77,13 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.backend.disconnectPhone()
             },
             Kirigami.Action {
+                text: "Settings"
+                icon.name: "configure"
+                shortcut: StandardKey.Preferences
+                displayHint: Kirigami.DisplayHint.AlwaysHide
+                onTriggered: settingsDialog.open()
+            },
+            Kirigami.Action {
                 text: "About Handset"
                 icon.name: "help-about"
                 displayHint: Kirigami.DisplayHint.AlwaysHide
@@ -151,6 +158,74 @@ Kirigami.ApplicationWindow {
                     onTriggered: root.view = "contacts"
                 }
             ]
+        }
+    }
+
+    Kirigami.Dialog {
+        id: settingsDialog
+        title: "Settings"
+        padding: Kirigami.Units.largeSpacing * 2
+        preferredWidth: Kirigami.Units.gridUnit * 20
+        standardButtons: Kirigami.Dialog.Close
+
+        // Devices come and go (headsets get plugged in), so list them fresh each time.
+        onAboutToShow: root.backend.refreshAudioDevices()
+
+        Kirigami.FormLayout {
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
+                Kirigami.FormData.label: "Call audio"
+            }
+            QQC2.ComboBox {
+                Kirigami.FormData.label: "Speaker:"
+                Layout.fillWidth: true
+                model: root.backend.audioOutputs
+                textRole: "description"
+                valueRole: "name"
+                currentIndex: root.backend.audioOutputs
+                    .findIndex(d => d.name === root.backend.audioOutput)
+                onActivated: root.backend.setAudioOutput(currentValue)
+            }
+            QQC2.ComboBox {
+                Kirigami.FormData.label: "Microphone:"
+                Layout.fillWidth: true
+                model: root.backend.audioInputs
+                textRole: "description"
+                valueRole: "name"
+                currentIndex: root.backend.audioInputs
+                    .findIndex(d => d.name === root.backend.audioInput)
+                onActivated: root.backend.setAudioInput(currentValue)
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 16
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: "Only calls use these. Other sound keeps using the system default. Changes apply to a call in progress too."
+            }
+            QQC2.Switch {
+                Kirigami.FormData.label: "Call quality:"
+                text: "Show the Bluetooth codec"
+                checked: root.backend.showCallQuality
+                onToggled: root.backend.setShowCallQuality(checked)
+            }
+            QQC2.Label {
+                Kirigami.FormData.label: "In use:"
+                visible: root.backend.showCallQuality
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 16
+                wrapMode: Text.Wrap
+                text: root.backend.callQuality || "Shown during a call"
+                opacity: root.backend.callQuality ? 1 : 0.7
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 16
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                visible: root.backend.showCallQuality
+                text: "Shown under the call timer. The phone picks the codec, from the ones both it and your PC support. Super-wideband is the best Bluetooth calls allow."
+            }
         }
     }
 

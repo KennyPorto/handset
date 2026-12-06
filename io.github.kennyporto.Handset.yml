@@ -16,6 +16,8 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   # Contacts, from the phone over Bluetooth (optional)
   - --talk-name=org.bluez.obex
+  # Moving call audio to the speaker and microphone chosen in Settings
+  - --socket=pulseaudio
   # Connecting the phone's hands-free profile
   - --system-talk-name=org.bluez
 
