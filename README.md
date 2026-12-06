@@ -179,6 +179,17 @@ python3 -m venv .venv
 The interface uses KDE's Kirigami, which isn't on PyPI, so run the app through the Flatpak
 (see **Install**) or install Kirigami from your distribution and run `python3 -m handset`.
 
+To build a package instead of the Flatpak:
+
+- `scripts/build-appimage.sh` builds an AppImage in a Fedora 42 container (podman or docker),
+  so it works from any distribution. It bundles Python, Qt and Kirigami and runs on systems
+  with glibc 2.41 or newer. With `--native` it uses this system's own packages instead, and
+  says which are missing.
+- `scripts/build-rpm.sh` builds a noarch RPM for Fedora 42 and newer. It needs `rpm-build`.
+- `scripts/build-deb.sh` builds a package for Debian 13 and Ubuntu 25.10 or newer.
+
+The results go in `build/`.
+
 Bug reports and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
 first.
 
