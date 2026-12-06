@@ -9,6 +9,7 @@ All notable changes to Handset are listed here. The format follows
 ### Added
 
 - A guide to setting up PipeWire echo cancellation for speakerphone calls.
+- Scripts to build an AppImage (`scripts/build-appimage.sh`) and a Fedora RPM (`scripts/build-rpm.sh`). Start at login works from an AppImage too.
 
 ## [0.1.3] - 2026-12-02
 

@@ -1,4 +1,5 @@
 """Desktop integration: notifications with call buttons, and starting at login."""
+import os
 import secrets
 
 from jeepney import MatchRule
@@ -39,6 +40,12 @@ class Notifier:
         self._call("CloseNotification", "u", notification_id)
 
 
+def autostart_command():
+    """How the desktop starts Handset at login. An AppImage isn't on PATH, so it's started
+    from where it is; the AppImage runtime sets $APPIMAGE to that path."""
+    return [os.environ.get("APPIMAGE", "handset"), "--hidden"]
+
+
 def request_autostart(enable, timeout=600):
     """Ask the desktop to start Handset hidden at login (XDG Background portal).
 
@@ -57,7 +64,7 @@ def request_autostart(enable, timeout=600):
             "handle_token": ("s", token),
             "reason": ("s", "Handset runs in the background to show incoming calls."),
             "autostart": ("b", enable),
-            "commandline": ("as", ["handset", "--hidden"]),
+            "commandline": ("as", autostart_command()),
         }
         with conn.filter(response) as replies:  # set up first: the answer can come at once
             call_method(conn, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
