@@ -68,12 +68,20 @@ ColumnLayout {
     }
 
     Keypad {
+        id: keypad
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: Kirigami.Units.largeSpacing
         onPressed: key => {
             number.insert(number.cursorPosition, key)
             number.forceActiveFocus()
         }
+    }
+
+    // Numbers often start with "+"; the keypad only types it on a long press of 0.
+    Shortcut {
+        sequence: "+"
+        enabled: root.visible
+        onActivated: keypad.pressed("+")
     }
 
     CallButton {

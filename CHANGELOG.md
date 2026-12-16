@@ -9,6 +9,7 @@ All notable changes to Handset are listed here. The format follows
 ### Added
 
 - A guide to setting up PipeWire echo cancellation for speakerphone calls.
+- Type numbers with the keyboard: digits, * and # press the keypad keys, on the dialer and during a call, and + starts an international number.
 
 ## [0.1.3] - 2026-12-02
 
