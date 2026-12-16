@@ -3,7 +3,8 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-// 3×4 phone keypad. Holding 0 types "+".
+// 3×4 phone keypad. Holding 0 types "+". The keyboard's digits, * and # press the keys too,
+// unless a text field has focus (it takes the key first).
 GridLayout {
     id: root
 
@@ -35,6 +36,12 @@ GridLayout {
 
             onClicked: root.pressed(digit)
             onPressAndHold: if (digit === "0") root.pressed("+")
+
+            Shortcut {
+                sequence: key.digit
+                enabled: key.visible
+                onActivated: root.pressed(key.digit)
+            }
 
             background: Rectangle {
                 radius: Kirigami.Units.cornerRadius * 2
