@@ -6,6 +6,12 @@ All notable changes to Handset are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-26
+
+### Changed
+
+- The Flatpak now runs on KDE 6.12, which includes PySide6, so the download is much smaller.
+
 ## [0.1.4] - 2026-12-16
 
 ### Added
