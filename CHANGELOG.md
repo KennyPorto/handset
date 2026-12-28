@@ -6,6 +6,10 @@ All notable changes to Handset are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Contacts tab works from the keyboard and with screen readers: Tab reaches All contacts, the list and its headings, arrow keys read each person, and Enter calls them.
+
 ## [0.1.5] - 2026-12-26
 
 ### Changed

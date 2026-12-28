@@ -77,6 +77,12 @@ ColumnLayout {
         }
     }
 
+    // Moves the keyboard into the list, for example when the button just used goes away.
+    function focusList() {
+        list.currentIndex = list.count > 0 ? 0 : -1
+        list.forceActiveFocus(Qt.TabFocusReason)
+    }
+
     // "13:44", "Yesterday", "Friday" or a date, like a phone's call log.
     function when(iso) {
         const date = new Date(iso)
@@ -103,7 +109,7 @@ ColumnLayout {
         visible: root.all.length > 0
         placeholderText: "Search contacts"
         autoAccept: false  // Enter calls the first match, so never accept while typing
-        Keys.onDownPressed: { list.forceActiveFocus(); list.currentIndex = 0 }
+        Keys.onDownPressed: root.focusList()
         Keys.onEscapePressed: event => {
             if (text.length > 0) clear()
             else if (root.showAll) root.showAll = false
@@ -116,8 +122,16 @@ ColumnLayout {
     QQC2.ItemDelegate {
         Layout.fillWidth: true
         visible: !root.showAll && !root.searching && root.all.length > 0
+        focusPolicy: Qt.StrongFocus  // item delegates are skipped by Tab unless they ask
+        Accessible.role: Accessible.Button
         Accessible.name: "All contacts, " + root.all.length
-        onClicked: root.showAll = true
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        onClicked: {
+            const hadFocus = activeFocus
+            root.showAll = true
+            if (hadFocus) root.focusList()
+        }
 
         contentItem: RowLayout {
             spacing: Kirigami.Units.largeSpacing
@@ -158,7 +172,16 @@ ColumnLayout {
         visible: root.showAll && !root.searching
         icon.name: "go-previous"
         text: "Favourites and recent"
-        onClicked: root.showAll = false
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        onClicked: {
+            const hadFocus = activeFocus
+            root.showAll = false
+            if (hadFocus) search.forceActiveFocus()
+        }
     }
 
     RowLayout {
@@ -179,6 +202,7 @@ ColumnLayout {
                 clip: true
                 reuseItems: true
                 keyNavigationEnabled: true
+                activeFocusOnTab: count > 0 || activeFocus
                 onModelChanged: positionViewAtBeginning()
                 Keys.onUpPressed: event => {
                     if (currentIndex === 0) search.forceActiveFocus()
@@ -199,8 +223,17 @@ ColumnLayout {
                         visible: !root.showAll && root.favourites.length > 0
                         text: "Favourites"
                         Accessible.role: Accessible.Button
+                        Accessible.name: text
                         Accessible.description: folded.favourites ? "Expand" : "Collapse"
-                        onClicked: folded.favourites = !folded.favourites
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        onClicked: {
+                            const hadFocus = activeFocus
+                            folded.favourites = !folded.favourites
+                            // A refilled list focuses its first row, where another Enter would call someone.
+                            if (hadFocus) Qt.callLater(() => forceActiveFocus())
+                        }
                         Kirigami.Icon {
                             implicitWidth: Kirigami.Units.iconSizes.small
                             implicitHeight: implicitWidth
@@ -229,6 +262,8 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 implicitHeight: content.implicitHeight + Kirigami.Units.smallSpacing * 2
                                 Accessible.name: "Call " + modelData.name
+                                Keys.onReturnPressed: clicked()
+                                Keys.onEnterPressed: clicked()
                                 onClicked: root.call(modelData, tile)
 
                                 background: Rectangle {
@@ -268,8 +303,17 @@ ColumnLayout {
                         visible: !root.showAll && root.recent.length > 0
                         text: "Recent"
                         Accessible.role: Accessible.Button
+                        Accessible.name: text
                         Accessible.description: folded.recent ? "Expand" : "Collapse"
-                        onClicked: folded.recent = !folded.recent
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        onClicked: {
+                            const hadFocus = activeFocus
+                            folded.recent = !folded.recent
+                            // A refilled list focuses its first row, where another Enter would call someone.
+                            if (hadFocus) Qt.callLater(() => forceActiveFocus())
+                        }
                         Kirigami.Icon {
                             implicitWidth: Kirigami.Units.iconSizes.small
                             implicitHeight: implicitWidth
@@ -293,6 +337,10 @@ ColumnLayout {
                     width: ListView.view.width
                     spacing: 0
 
+                    // The list focuses the whole row, which screen readers can't read and which
+                    // never sees Enter; hand the focus on to the button inside.
+                    onActiveFocusChanged: if (activeFocus && !item.activeFocus) item.forceActiveFocus(Qt.TabFocusReason)
+
                     Kirigami.ListSectionHeader {
                         Layout.fillWidth: true
                         visible: root.showAll && !root.searching && row.firstOfLetter
@@ -307,6 +355,7 @@ ColumnLayout {
                         Accessible.description: "Call"
                         onClicked: root.call(row.modelData, button)
                         Keys.onReturnPressed: root.call(row.modelData, button)
+                        Keys.onEnterPressed: root.call(row.modelData, button)
 
                         contentItem: RowLayout {
                             spacing: Kirigami.Units.largeSpacing
@@ -473,6 +522,7 @@ ColumnLayout {
             QQC2.MenuItem {
                 required property var modelData
                 text: modelData.label + "\t" + modelData.number
+                Accessible.name: text
                 icon.name: "call-start"
                 onTriggered: root.dial(modelData.number)
             }
