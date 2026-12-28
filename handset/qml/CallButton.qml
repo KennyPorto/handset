@@ -13,6 +13,7 @@ ColumnLayout {
     // "positive" (answer, call), "negative" (decline, hang up) or "neutral" (toggles)
     property string role: "neutral"
     property alias checked: button.checked
+    readonly property alias visualFocus: button.visualFocus  // in use from the keyboard
 
     signal clicked
 
@@ -47,8 +48,9 @@ ColumnLayout {
         Accessible.checked: checked
 
         onClicked: root.clicked()
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
+        // Ignore a held key: the focus may have just moved here from the button it was pressed on.
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
 
         background: Rectangle {
             radius: width / 2

@@ -125,8 +125,9 @@ ColumnLayout {
         focusPolicy: Qt.StrongFocus  // item delegates are skipped by Tab unless they ask
         Accessible.role: Accessible.Button
         Accessible.name: "All contacts, " + root.all.length
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
+        // Holding Enter must not go on to call the first person once the focus moves to the list.
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
         onClicked: {
             const hadFocus = activeFocus
             root.showAll = true
@@ -175,8 +176,8 @@ ColumnLayout {
         focusPolicy: Qt.StrongFocus
         Accessible.role: Accessible.Button
         Accessible.name: text
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
         onClicked: {
             const hadFocus = activeFocus
             root.showAll = false
@@ -226,8 +227,8 @@ ColumnLayout {
                         Accessible.name: text
                         Accessible.description: folded.favourites ? "Expand" : "Collapse"
                         activeFocusOnTab: true
-                        Keys.onReturnPressed: clicked()
-                        Keys.onEnterPressed: clicked()
+                        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+                        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
                         onClicked: {
                             const hadFocus = activeFocus
                             folded.favourites = !folded.favourites
@@ -262,8 +263,8 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 implicitHeight: content.implicitHeight + Kirigami.Units.smallSpacing * 2
                                 Accessible.name: "Call " + modelData.name
-                                Keys.onReturnPressed: clicked()
-                                Keys.onEnterPressed: clicked()
+                                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+                                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
                                 onClicked: root.call(modelData, tile)
 
                                 background: Rectangle {
@@ -306,8 +307,8 @@ ColumnLayout {
                         Accessible.name: text
                         Accessible.description: folded.recent ? "Expand" : "Collapse"
                         activeFocusOnTab: true
-                        Keys.onReturnPressed: clicked()
-                        Keys.onEnterPressed: clicked()
+                        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+                        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
                         onClicked: {
                             const hadFocus = activeFocus
                             folded.recent = !folded.recent
@@ -354,8 +355,8 @@ ColumnLayout {
                         Accessible.name: (row.modelData.name || row.numbers[0].number) + ", " + subtitle.text
                         Accessible.description: "Call"
                         onClicked: root.call(row.modelData, button)
-                        Keys.onReturnPressed: root.call(row.modelData, button)
-                        Keys.onEnterPressed: root.call(row.modelData, button)
+                        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.call(row.modelData, button) }
+                        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.call(row.modelData, button) }
 
                         contentItem: RowLayout {
                             spacing: Kirigami.Units.largeSpacing
