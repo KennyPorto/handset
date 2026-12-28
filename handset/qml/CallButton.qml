@@ -10,7 +10,8 @@ ColumnLayout {
     property alias text: label.text
     property string iconName
     property string iconFallback
-    // "positive" (answer, call), "negative" (decline, hang up) or "neutral" (toggles)
+    // "positive" (answer, call), "negative" (decline, hang up) "neutral" (toggles)
+    // or "action" (anything else)
     property string role: "neutral"
     property alias checked: button.checked
     readonly property alias visualFocus: button.visualFocus  // in use from the keyboard
@@ -28,7 +29,7 @@ ColumnLayout {
             return Kirigami.Theme.negativeTextColor
         return button.checked ? Kirigami.Theme.highlightColor : Kirigami.Theme.alternateBackgroundColor
     }
-    readonly property color ink: role !== "neutral" ? "white"
+    readonly property color ink: role === "positive" || role === "negative" ? "white"
         : button.checked ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
 
     spacing: Kirigami.Units.smallSpacing

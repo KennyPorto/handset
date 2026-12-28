@@ -17,6 +17,7 @@ ROOT = "/org/pipewire/Telephony"
 HFP_AG_UUID = "0000111f-0000-1000-8000-00805f9b34fb"
 
 RINGING = ("incoming", "waiting")
+MAX_VOLUME = 15  # set by the hands-free profile
 GATEWAY = "org.pipewire.Telephony.AudioGateway1"
 
 
@@ -90,6 +91,18 @@ class Telephony:
         else:
             self._call(call.path, "org.ofono.VoiceCall", "Answer")
 
+    def end_and_answer(self, call):
+        """End the call in progress and answer the waiting one."""
+        self._call(call.phone, "org.ofono.VoiceCallManager", "ReleaseAndAnswer")
+
+    def swap(self, phone):
+        """Switch between the call in progress and the one on hold. With only a held call,
+        this resumes it. PipeWire can't hold a call when there's no other one."""
+        self._call(phone, "org.ofono.VoiceCallManager", "SwapCalls")
+
+    def merge(self, phone):
+        self._call(phone, "org.ofono.VoiceCallManager", "CreateMultiparty")
+
     def hang_up(self, call):
         self._call(call.path, "org.ofono.VoiceCall", "Hangup")
 
@@ -98,6 +111,16 @@ class Telephony:
 
     def send_tones(self, phone, tones):
         self._call(phone, "org.ofono.VoiceCallManager", "SendTones", "s", tones)
+
+    def volume(self, phone):
+        """How loud the caller is, 0 to 15."""
+        (value,) = self._call(phone, "org.freedesktop.DBus.Properties", "Get", "ss",
+                              GATEWAY, "SpeakerVolume")
+        return value[1]
+
+    def set_volume(self, phone, volume):
+        self._call(phone, "org.freedesktop.DBus.Properties", "Set", "ssv",
+                   GATEWAY, "SpeakerVolume", ("y", max(0, min(MAX_VOLUME, volume))))
 
     # PipeWire exposes microphone volume on AudioGateway1, rather than CallVolume.
     def _mic_volume(self, phone):
