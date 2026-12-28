@@ -11,7 +11,7 @@ Kirigami.ApplicationWindow {
     // The call shown full-size: a ringing one takes priority over the one in progress.
     readonly property var currentCall: {
         const calls = backend.calls
-        return calls.find(c => c.ringing) ?? calls[0] ?? null
+        return calls.find(c => c.ringing) ?? calls.find(c => c.state !== "held") ?? calls[0] ?? null
     }
     property string view: "keypad"   // or "contacts", when there's no call
     readonly property bool idle: backend.connected && currentCall === null
@@ -29,10 +29,32 @@ Kirigami.ApplicationWindow {
         root.hide()
     }
 
+    // Call shortcuts, the same actions as `handset --<action>`.
+    Instantiator {
+        model: [
+            ["Ctrl+Return", "answer"], ["Ctrl+Enter", "answer"], ["Ctrl+D", "decline"],
+            ["Ctrl+E", "hang-up"], ["Ctrl+M", "mute"]
+        ]
+        delegate: Shortcut {
+            required property var modelData
+            sequence: modelData[0]
+            enabled: root.currentCall !== null
+            autoRepeat: false  // a held Ctrl+E would end one call after another
+            onActivated: root.backend.act(modelData[1])
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+K"
+        autoRepeat: false
+        enabled: root.idle || callView.visible && !callView.ringing
+        onActivated: if (root.idle) root.view = "keypad"; else callView.keypadOpen = !callView.keypadOpen
+    }
+
     Connections {
         target: root.backend
         function onMessage(text) {
             root.showPassiveNotification(text)
+            root.contentItem.Accessible.announce(text)
         }
     }
 
@@ -41,6 +63,14 @@ Kirigami.ApplicationWindow {
         padding: Kirigami.Units.largeSpacing * 2
 
         actions: [
+            Kirigami.Action {
+                text: "Show Window for Calls"
+                icon.name: "window"
+                checkable: true
+                checked: root.backend.showForCalls
+                displayHint: Kirigami.DisplayHint.AlwaysHide
+                onTriggered: root.backend.setShowForCalls(checked)
+            },
             Kirigami.Action {
                 text: "Start at Login"
                 icon.name: "system-run"
@@ -115,6 +145,7 @@ Kirigami.ApplicationWindow {
         }
 
         CallView {
+            id: callView
             anchors.fill: parent
             visible: root.backend.connected && root.currentCall !== null
             backend: root.backend

@@ -6,6 +6,11 @@ All notable changes to Handset are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Keyboard shortcuts for the call screen, and `handset --answer`, `--decline` and others to use from system-wide shortcuts.
+- **Show Window for Calls** in the menu. Turn it off to keep the window from coming to the front when the phone rings.
+
 ## [0.1.5] - 2026-12-26
 
 ### Changed
