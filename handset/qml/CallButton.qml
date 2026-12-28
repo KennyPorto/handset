@@ -79,6 +79,7 @@ ColumnLayout {
 
     QQC2.Label {
         id: label
+        Accessible.ignored: true  // the button has the same name
         Layout.alignment: Qt.AlignHCenter
         font: Kirigami.Theme.smallFont
         opacity: button.enabled ? 0.85 : 0.4
