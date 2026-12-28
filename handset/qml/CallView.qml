@@ -10,6 +10,7 @@ ColumnLayout {
     required property var call
 
     property bool keypadOpen: false
+    property bool answeredHere: false
     property string tones: ""
     property real now: Date.now()
 
@@ -37,6 +38,12 @@ ColumnLayout {
     }
 
     onCallChanged: if (call.path === undefined) { keypadOpen = false; tones = "" }
+    // The Answer button goes away once the call starts; keep the keyboard in the call.
+    onRingingChanged: {
+        if (!ringing && answeredHere && call.path !== undefined)
+            Qt.callLater(() => mute.focusButton())
+        answeredHere = false
+    }
 
     Timer {
         interval: 1000
@@ -151,10 +158,14 @@ ColumnLayout {
             text: root.call.answering ? "Answering…" : "Answer"
             iconName: "call-start"
             role: "positive"
-            onClicked: root.backend.answer(root.call.path)
+            onClicked: {
+                root.answeredHere = true
+                root.backend.answer(root.call.path)
+            }
         }
 
         CallButton {
+            id: mute
             visible: !root.ringing
             text: root.backend?.muted ? "Unmute" : "Mute"
             iconName: "microphone-sensitivity-muted"

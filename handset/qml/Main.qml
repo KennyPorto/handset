@@ -38,6 +38,9 @@ Kirigami.ApplicationWindow {
 
     pageStack.initialPage: Kirigami.Page {
         title: root.backend.connected ? root.backend.phoneName : "Handset"
+        // The heading already has the title; without this, screen readers add "phone name, panel"
+        // before the buttons inside.
+        Accessible.ignored: true
         padding: Kirigami.Units.largeSpacing * 2
 
         actions: [

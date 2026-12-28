@@ -9,6 +9,8 @@ All notable changes to Handset are listed here. The format follows
 ### Fixed
 
 - The Contacts tab works from the keyboard and with screen readers: Tab reaches All contacts, the list and its headings, arrow keys read each person, and Enter calls them.
+- Enter works on the call buttons, and answering with the keyboard leaves you on Mute instead of nowhere.
+- Screen readers no longer say the phone's name again before every button.
 
 ## [0.1.5] - 2026-12-26
 

@@ -16,6 +16,10 @@ ColumnLayout {
 
     signal clicked
 
+    function focusButton() {
+        button.forceActiveFocus(Qt.TabFocusReason)
+    }
+
     readonly property color fill: {
         if (role === "positive")
             return Kirigami.Theme.positiveTextColor
@@ -43,6 +47,8 @@ ColumnLayout {
         Accessible.checked: checked
 
         onClicked: root.clicked()
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
 
         background: Rectangle {
             radius: width / 2
