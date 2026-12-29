@@ -8,7 +8,9 @@ All notable changes to Handset are listed here. The format follows
 
 ### Added
 
-- Keyboard shortcuts for the call screen, and `handset --answer`, `--decline` and others to use from system-wide shortcuts.
+- Handle two calls: switch between them, resume one on hold, merge them, end one and answer the other, or add a call from the keypad or contacts.
+- Call volume, with a slider on the call screen.
+- Keyboard shortcuts for everything on the call screen, and `handset --answer`, `--decline` and others to use from system-wide shortcuts.
 - **Show Window for Calls** in the menu. Turn it off to keep the window from coming to the front when the phone rings.
 
 ### Fixed

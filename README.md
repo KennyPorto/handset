@@ -29,7 +29,8 @@ headset, and the phone's other sounds stay on the phone.
 - Dial pad for outgoing calls
 - Caller names, plus your phone's favourites, recent calls and contacts to call from, if the
   phone shares them (optional)
-- Mute, keypad tones (for menus like "press 1 for…"), call waiting and hold
+- Mute, call volume, keypad tones (for menus like "press 1 for…")
+- Two calls at once: hold and answer, switch, merge, or add a call
 - Keyboard shortcuts, in the window and system-wide
 - Lives in the system tray and can start when you log in
 - Connects for **calls only**, so your phone's music and videos keep playing on the phone
@@ -94,14 +95,26 @@ Without them, everything else works the same and calls show the number.
 
 Closing the window keeps Handset running in the tray. Use **Quit** in the menu to stop it.
 
+### Two calls
+
+Answering a second call puts the first on hold; **End & Answer** ends it instead. **Switch**
+swaps the two and **Merge** puts everyone in one call, if your carrier allows it. **Add Call**
+lets you call someone else while the first waits. A single call can't be put on hold: PipeWire
+only offers that when there's a second one. Ending a merged call ends it for everyone.
+
 ### Keyboard shortcuts
 
 | In the window | What it does | System-wide |
 | --- | --- | --- |
 | Ctrl+Enter | Answer, holding the current call | `--answer` |
+| Ctrl+Shift+Enter | End the current call and answer | `--end-and-answer` |
 | Ctrl+D | Decline | `--decline` |
 | Ctrl+E | End the call | `--hang-up` |
 | Ctrl+M | Mute or unmute | `--mute` |
+| Ctrl+S | Switch calls, or resume a held one | `--swap` |
+| Ctrl+J | Merge (join) the calls | `--merge` |
+| Ctrl+Up, Ctrl+Down | Call volume | `--volume-up`, `--volume-down` |
+| Ctrl+N | Add a call | |
 | Ctrl+K | Keypad | |
 | Ctrl+F | Contacts | |
 
@@ -124,7 +137,8 @@ profile (HFP), and since version 1.4 it publishes the phone's calls on D-Bus as
 - asks BlueZ to connect only the phone's hands-free profile
   (`0000111f-0000-1000-8000-00805f9b34fb`), not media audio (A2DP);
 - watches `org.pipewire.Telephony` for calls and shows them;
-- calls `Answer`, `Hangup`, `Dial`, `SendTones` and `HoldAndAnswer` on that service;
+- calls `Answer`, `Hangup`, `Dial`, `HoldAndAnswer`, `SwapCalls`, `CreateMultiparty` and others on
+  that service;
 - shows desktop notifications with action buttons through `org.freedesktop.Notifications`;
 - reads the phone's contacts over the phonebook profile (PBAP) through `obexd`
   (`org.bluez.obex`), if the phone allows it.

@@ -20,11 +20,12 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import __version__
 from .contacts import Contacts, download
 from .desktop import ACTION_INVOKED, APP_ID, Notifier, request_autostart
-from .telephony import ROOT, Bluetooth, Telephony
+from .telephony import MAX_VOLUME, ROOT, Bluetooth, Telephony
 
 QML_DIR = Path(__file__).parent / "qml"
 # What the window's shortcuts do, and `handset --<action>` for keys set up in the desktop's settings.
-ACTIONS = ("answer", "decline", "hang-up", "mute")
+ACTIONS = ("answer", "end-and-answer", "decline", "hang-up", "mute", "swap", "merge",
+           "volume-up", "volume-down")
 ICON = Path(__file__).parent.parent / "data" / f"{APP_ID}.svg"  # source checkouts; installs use the theme
 
 
@@ -85,6 +86,7 @@ class Backend(QObject):
         self._answering = set()   # ringing calls we asked the phone to answer
         self._connecting = False
         self._muted = False
+        self._volume = -1
         self._from_command = False  # running an action asked for from outside the window
         cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericCacheLocation)
         self.cache_dir = Path(cache) / "handset"
@@ -101,6 +103,8 @@ class Backend(QObject):
     connecting = Property(bool, lambda self: self._connecting, notify=changed)
     phoneName = Property(str, lambda self: self._phone_name, notify=changed)
     muted = Property(bool, lambda self: self._muted, notify=changed)
+    volume = Property(int, lambda self: self._volume, notify=changed)  # -1: not available
+    maxVolume = Property(int, lambda self: MAX_VOLUME, constant=True)
     showForCalls = Property(bool, lambda self: self.settings.value("showForCalls", True, bool),
                             notify=changed)
     version = Property(str, lambda self: __version__, constant=True)
@@ -143,6 +147,7 @@ class Backend(QObject):
         self._answering &= {c.path for c in calls if c.ringing}
         self._update_notifications(calls)
         self._muted = self._read_muted() if calls else False
+        self._volume = self._read_volume() if calls else -1
         self.changed.emit()
 
     def _lookup_name(self, phones):
@@ -158,6 +163,12 @@ class Backend(QObject):
             return self.telephony.muted(self._phones[0])
         except DBusErrorResponse:
             return False
+
+    def _read_volume(self):
+        try:
+            return self.telephony.volume(self._phones[0])
+        except DBusErrorResponse:  # PipeWire 1.4 doesn't have it
+            return -1
 
     def _update_notifications(self, calls):
         ringing = {c.path: c for c in calls if c.ringing}
@@ -220,11 +231,13 @@ class Backend(QObject):
         current = first("active", "dialing", "alerting", "held")
         if not self._calls:
             self._say("No call")
-        elif action in ("answer", "decline"):
+        elif action in ("answer", "end-and-answer", "decline"):
             if not ringing:
                 self._say("No call is ringing")
             elif action == "answer":
                 self.answer(ringing.path)
+            elif action == "end-and-answer":
+                self.endAndAnswer(ringing.path)
             else:
                 self.hangUp(ringing.path)
         elif action == "hang-up":
@@ -233,6 +246,15 @@ class Backend(QObject):
             muted = not self._muted
             if self.setMuted(muted):
                 self._say("Microphone muted" if muted else "Microphone on")
+        elif action == "swap":
+            self.swap()
+        elif action == "merge":
+            self.merge()
+        elif action in ("volume-up", "volume-down"):
+            if self._volume < 0:
+                self._say("The call volume can't be changed here")
+            else:
+                self.setVolume(self._volume + (1 if action == "volume-up" else -1))
 
     @Slot(str)
     def answer(self, path):
@@ -243,6 +265,37 @@ class Backend(QObject):
             self.changed.emit()
             from_command = self._from_command  # no longer set when the time is up
             QTimer.singleShot(10_000, lambda: self._answer_timed_out(path, from_command))
+
+    @Slot(str)
+    def endAndAnswer(self, path):
+        """Answer a waiting call and end the one in progress instead of holding it."""
+        call = self._find(path)
+        if call and call.state == "waiting":
+            self._run("Couldn't answer the call", self.telephony.end_and_answer, call)
+        elif call:
+            self.answer(path)
+
+    @Slot()
+    def swap(self):
+        if any(c.state == "held" for c in self._calls):
+            self._run("Couldn't switch calls", self.telephony.swap, self._phones[0])
+        else:
+            self._say("No call is on hold")
+
+    @Slot()
+    def merge(self):
+        if {"active", "held"} <= {c.state for c in self._calls}:
+            self._run("Couldn't merge the calls", self.telephony.merge, self._phones[0])
+        else:
+            self._say("Merging needs a call in progress and one on hold")
+
+    @Slot(int)
+    def setVolume(self, volume):
+        volume = max(0, min(MAX_VOLUME, volume))
+        if self._phones and volume != self._volume and self._run(
+                "Couldn't change the call volume", self.telephony.set_volume, self._phones[0], volume):
+            self._volume = volume
+            self.changed.emit()
 
     def _answer_timed_out(self, path, from_command=False):
         if path in self._answering:

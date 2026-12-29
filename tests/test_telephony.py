@@ -87,3 +87,23 @@ def test_dial_uses_pipewire_single_argument():
     tel.dial(PHONE, "123")
     assert tel.sent == [(PHONE, "Dial", ("123",))]
     assert tel.signatures == [("org.pipewire.Telephony.AudioGateway1", "s")]
+
+
+def test_handling_two_calls():
+    tel = FakeTelephony()
+    waiting = Call(PHONE + "/call2", "123", "", "waiting")
+    tel.end_and_answer(waiting)
+    tel.swap(PHONE)
+    tel.merge(PHONE)
+    assert tel.sent == [(PHONE, "ReleaseAndAnswer", ()), (PHONE, "SwapCalls", ()),
+                        (PHONE, "CreateMultiparty", ())]
+    assert {interface for interface, _ in tel.signatures} == {"org.ofono.VoiceCallManager"}
+
+
+@pytest.mark.parametrize("asked, sent", [(9, 9), (99, 15), (-1, 0)])
+def test_call_volume_stays_in_range(asked, sent):
+    tel = FakeTelephony({"Get": (("y", 5),)})
+    assert tel.volume(PHONE) == 5
+    tel.set_volume(PHONE, asked)
+    assert tel.sent[-1] == (PHONE, "Set", ("org.pipewire.Telephony.AudioGateway1",
+                                         "SpeakerVolume", ("y", sent)))

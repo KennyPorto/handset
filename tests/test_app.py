@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from jeepney.wrappers import DBusErrorResponse
 
 from handset import app
 from handset.telephony import Call
@@ -76,6 +77,7 @@ def test_a_muted_call_unmutes_when_it_ends(setup):
     unmuted = []
     backend.telephony.state = lambda: (list(phones), [call])
     backend.telephony.muted = lambda phone: True
+    backend.telephony.volume = lambda phone: 5
     backend.telephony.set_muted = lambda phone, muted: unmuted.append(muted)
     backend.refresh()
     backend.telephony.state = lambda: (list(phones), [])
@@ -94,6 +96,7 @@ def test_answering_shows_until_the_phone_responds(setup, monkeypatch):
     backend.telephony.answer = lambda c: None
     backend.notifier = SimpleNamespace(incoming_call=lambda caller: 1, close=lambda n: None)
     backend.telephony.muted = lambda phone: False
+    backend.telephony.volume = lambda phone: 5
     backend.refresh()
     backend.answer(call.path)
     assert backend.calls[0]["answering"]
@@ -142,14 +145,18 @@ def on_calls(setup):
     backend, phones, _ = setup
     phones.append(PHONE)
 
-    def start(*states, muted=False):
+    def start(*states, volume=5, muted=False):
         calls = [Call(f"{PHONE}/call{i}", str(i), "", state) for i, state in enumerate(states)]
         done, said = [], []
         tel = backend.telephony
         tel.state = lambda: (list(phones), calls)
         tel.muted = lambda phone: muted
-        for name in ("answer", "hang_up"):
+        tel.volume = lambda phone: volume
+        for name in ("answer", "end_and_answer", "hang_up"):
             setattr(tel, name, lambda c, name=name: done.append((name, c.state)))
+        for name in ("swap", "merge"):
+            setattr(tel, name, lambda phone, name=name: done.append((name,)))
+        tel.set_volume = lambda phone, v: done.append(("volume", v))
         tel.set_muted = lambda phone, m: done.append(("mute", m))
         backend.notifier = SimpleNamespace(incoming_call=lambda caller: 1, close=lambda n: None,
                                            feedback=said.append)
@@ -161,13 +168,20 @@ def on_calls(setup):
 @pytest.mark.parametrize("states, action, expected", [
     (["incoming"], "answer", ("answer", "incoming")),
     (["incoming"], "decline", ("hang_up", "incoming")),
+    (["incoming"], "end-and-answer", ("answer", "incoming")),  # nothing to end
     (["active", "waiting"], "answer", ("answer", "waiting")),
+    (["active", "waiting"], "end-and-answer", ("end_and_answer", "waiting")),
     (["active", "waiting"], "decline", ("hang_up", "waiting")),
     (["active", "waiting"], "hang-up", ("hang_up", "active")),
     (["held", "active"], "hang-up", ("hang_up", "active")),
     (["held"], "hang-up", ("hang_up", "held")),
     (["incoming"], "hang-up", ("hang_up", "incoming")),
+    (["held", "active"], "swap", ("swap",)),
+    (["held"], "swap", ("swap",)),
+    (["held", "active"], "merge", ("merge",)),
     (["active"], "mute", ("mute", True)),
+    (["active"], "volume-up", ("volume", 6)),
+    (["active"], "volume-down", ("volume", 4)),
 ])
 def test_actions_pick_the_right_call(on_calls, states, action, expected):
     backend, done, _ = on_calls(*states)
@@ -179,6 +193,8 @@ def test_actions_pick_the_right_call(on_calls, states, action, expected):
     ([], "answer", "No call"),
     (["active"], "answer", "No call is ringing"),
     (["active"], "decline", "No call is ringing"),
+    (["active"], "swap", "No call is on hold"),
+    (["held"], "merge", "Merging needs a call in progress and one on hold"),
 ])
 def test_actions_that_make_no_sense_say_so(on_calls, states, action, says):
     backend, done, said = on_calls(*states)
@@ -192,6 +208,20 @@ def test_commands_notify_and_window_shortcuts_do_not(on_calls):
     assert said == []
     backend.command("mute")
     assert said == ["Microphone muted"]
+
+
+def test_volume_stops_at_the_top_and_can_be_missing(on_calls):
+    backend, done, _ = on_calls("active", volume=15)
+    backend.act("volume-up")
+    assert done == []
+
+    error = DBusErrorResponse.__new__(DBusErrorResponse)
+
+    def unavailable(phone):
+        raise error
+    backend.telephony.volume = unavailable
+    backend.refresh()
+    assert backend.volume == -1
 
 
 def test_the_window_can_stay_back_when_the_phone_rings(setup, on_calls):

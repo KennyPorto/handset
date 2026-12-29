@@ -13,6 +13,9 @@ Kirigami.ApplicationWindow {
         const calls = backend.calls
         return calls.find(c => c.ringing) ?? calls.find(c => c.state !== "held") ?? calls[0] ?? null
     }
+    onCurrentCallChanged: if (!currentCall || currentCall.ringing) addingCall = false
+    property bool addingCall: false  // picking someone to call while on a call
+    readonly property bool dialing: idle || (addingCall && currentCall !== null)
     property string view: "keypad"   // or "contacts", when there's no call
     readonly property bool idle: backend.connected && currentCall === null
 
@@ -29,25 +32,37 @@ Kirigami.ApplicationWindow {
         root.hide()
     }
 
+    function dial(number) {
+        addingCall = false
+        backend.dial(number)
+    }
+
     // Call shortcuts, the same actions as `handset --<action>`.
     Instantiator {
         model: [
-            ["Ctrl+Return", "answer"], ["Ctrl+Enter", "answer"], ["Ctrl+D", "decline"],
-            ["Ctrl+E", "hang-up"], ["Ctrl+M", "mute"]
+            ["Ctrl+Return", "answer"], ["Ctrl+Enter", "answer"], ["Ctrl+Shift+Return", "end-and-answer"],
+            ["Ctrl+D", "decline"], ["Ctrl+E", "hang-up"], ["Ctrl+M", "mute"], ["Ctrl+S", "swap"],
+            ["Ctrl+J", "merge"], ["Ctrl+Up", "volume-up"], ["Ctrl+Down", "volume-down"]
         ]
         delegate: Shortcut {
             required property var modelData
             sequence: modelData[0]
             enabled: root.currentCall !== null
-            autoRepeat: false  // a held Ctrl+E would end one call after another
+            autoRepeat: modelData[1].startsWith("volume")  // a held Ctrl+E would end one call after another
             onActivated: root.backend.act(modelData[1])
         }
     }
     Shortcut {
+        sequence: "Ctrl+N"
+        autoRepeat: false
+        enabled: callView.canAddCall && !root.addingCall
+        onActivated: root.addingCall = true
+    }
+    Shortcut {
         sequence: "Ctrl+K"
         autoRepeat: false
-        enabled: root.idle || callView.visible && !callView.ringing
-        onActivated: if (root.idle) root.view = "keypad"; else callView.keypadOpen = !callView.keypadOpen
+        enabled: root.dialing || callView.visible && !callView.ringing
+        onActivated: if (root.dialing) root.view = "keypad"; else callView.keypadOpen = !callView.keypadOpen
     }
 
     Connections {
@@ -66,6 +81,14 @@ Kirigami.ApplicationWindow {
         padding: Kirigami.Units.largeSpacing * 2
 
         actions: [
+            Kirigami.Action {
+                text: "Back to Call"
+                icon.name: "go-previous"
+                visible: root.addingCall
+                shortcut: StandardKey.Back
+                displayHint: Kirigami.DisplayHint.KeepVisible
+                onTriggered: root.addingCall = false
+            },
             Kirigami.Action {
                 text: "Show Window for Calls"
                 icon.name: "window"
@@ -150,26 +173,27 @@ Kirigami.ApplicationWindow {
         CallView {
             id: callView
             anchors.fill: parent
-            visible: root.backend.connected && root.currentCall !== null
+            visible: root.backend.connected && root.currentCall !== null && !root.addingCall
             backend: root.backend
+            onAddCall: root.addingCall = true
             call: root.currentCall ?? ({})
         }
 
         Dialer {
             anchors.fill: parent
-            visible: root.idle && root.view === "keypad"
-            onDial: number => root.backend.dial(number)
+            visible: root.dialing && root.view === "keypad"
+            onDial: number => root.dial(number)
         }
 
         Contacts {
             anchors.fill: parent
-            visible: root.idle && root.view === "contacts"
+            visible: root.dialing && root.view === "contacts"
             backend: root.backend
-            onDial: number => root.backend.dial(number)
+            onDial: number => root.dial(number)
         }
 
         footer: Kirigami.NavigationTabBar {
-            visible: root.idle
+            visible: root.dialing
             actions: [
                 Kirigami.Action {
                     text: "Keypad"
