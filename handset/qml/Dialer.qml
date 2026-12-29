@@ -44,6 +44,9 @@ ColumnLayout {
             focus: true
             Accessible.name: "Phone number"
             onAccepted: root.call()
+            // Holding Enter on the Keypad tab must not go on to call the number left here.
+            Keys.onReturnPressed: event => event.accepted = event.isAutoRepeat
+            Keys.onEnterPressed: event => event.accepted = event.isAutoRepeat
         }
 
         QQC2.ToolButton {

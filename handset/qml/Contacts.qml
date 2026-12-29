@@ -80,7 +80,23 @@ ColumnLayout {
     // Moves the keyboard into the list, for example when the button just used goes away.
     function focusList() {
         list.currentIndex = list.count > 0 ? 0 : -1
-        list.forceActiveFocus(Qt.TabFocusReason)
+        // The list alone would give the focus back to whatever had it last, even a heading.
+        const target = list.currentItem ?? list
+        target.forceActiveFocus(Qt.TabFocusReason)
+    }
+
+    // Up and Down between things that aren't rows go where Tab would.
+    function step(from, forward) {
+        from.nextItemInFocusChain(forward).forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+    }
+
+    // Scrolls to something in the list's header when the keyboard reaches it.
+    function reveal(item) {
+        const top = item.mapToItem(list.contentItem, 0, 0).y
+        if (top < list.contentY)
+            list.contentY = top
+        else if (top + item.height > list.contentY + list.height)
+            list.contentY = top + item.height - list.height
     }
 
     // "13:44", "Yesterday", "Friday" or a date, like a phone's call log.
@@ -109,7 +125,7 @@ ColumnLayout {
         visible: root.all.length > 0
         placeholderText: "Search contacts"
         autoAccept: false  // Enter calls the first match, so never accept while typing
-        Keys.onDownPressed: root.focusList()
+        Keys.onDownPressed: if (list.hasHeadings) allContacts.forceActiveFocus(Qt.TabFocusReason); else root.focusList()
         Keys.onEscapePressed: event => {
             if (text.length > 0) clear()
             else if (root.showAll) root.showAll = false
@@ -120,8 +136,11 @@ ColumnLayout {
 
     // A way into the full list, and back. Kept outside the list so it never scrolls away.
     QQC2.ItemDelegate {
+        id: allContacts
         Layout.fillWidth: true
         visible: !root.showAll && !root.searching && root.all.length > 0
+        Keys.onUpPressed: search.forceActiveFocus()
+        Keys.onDownPressed: if (root.favourites.length + root.recent.length > 0) root.step(allContacts, true)
         focusPolicy: Qt.StrongFocus  // item delegates are skipped by Tab unless they ask
         Accessible.role: Accessible.Button
         Accessible.name: "All contacts, " + root.all.length
@@ -203,14 +222,18 @@ ColumnLayout {
                 clip: true
                 reuseItems: true
                 keyNavigationEnabled: true
-                activeFocusOnTab: count > 0 || activeFocus
+                // With favourites and recent calls, Tab goes through the headings first (see recentHeading).
+                readonly property bool hasHeadings: !root.showAll && !root.searching
+                activeFocusOnTab: !hasHeadings && (count > 0 || activeFocus)
                 onModelChanged: positionViewAtBeginning()
                 Keys.onUpPressed: event => {
-                    if (currentIndex === 0) search.forceActiveFocus()
+                    if (currentIndex === 0 && hasHeadings) headerItem.recentHeading.forceActiveFocus(Qt.BacktabFocusReason)
+                    else if (currentIndex === 0) search.forceActiveFocus()
                     else event.accepted = false
                 }
 
                 header: ColumnLayout {
+                    readonly property alias recentHeading: recentHeading
                     width: ListView.view.width
                     visible: !root.searching
                     height: visible ? implicitHeight : 0
@@ -220,13 +243,17 @@ ColumnLayout {
                     spacing: 0
 
                     Kirigami.ListSectionHeader {
+                        id: favouritesHeading
                         Layout.fillWidth: true
                         visible: !root.showAll && root.favourites.length > 0
+                        Keys.onUpPressed: if (allContacts.visible) root.step(favouritesHeading, false)
+                        Keys.onDownPressed: if (grid.visible || recentHeading.visible) root.step(favouritesHeading, true)
                         text: "Favourites"
                         Accessible.role: Accessible.Button
                         Accessible.name: text
                         Accessible.description: folded.favourites ? "Expand" : "Collapse"
                         activeFocusOnTab: true
+                        onActiveFocusChanged: if (activeFocus) root.reveal(this)
                         Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
                         Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
                         onClicked: {
@@ -254,18 +281,40 @@ ColumnLayout {
                         rowSpacing: Kirigami.Units.largeSpacing
                         columnSpacing: 0
 
+                        function focusTile(index) {
+                            if (index < 0)
+                                favouritesHeading.forceActiveFocus(Qt.BacktabFocusReason)
+                            else if (index < tiles.count)
+                                tiles.itemAt(index).forceActiveFocus(Qt.TabFocusReason)
+                            else if (recentHeading.visible)
+                                recentHeading.forceActiveFocus(Qt.TabFocusReason)
+                        }
+
                         Repeater {
+                            id: tiles
                             model: root.favourites
 
                             delegate: QQC2.AbstractButton {
                                 id: tile
                                 required property var modelData
+                                required property int index
+                                Keys.onLeftPressed: if (index > 0) grid.focusTile(index - 1)
+                                Keys.onRightPressed: if (index < tiles.count - 1) grid.focusTile(index + 1)
+                                Keys.onUpPressed: grid.focusTile(index - grid.columns)
+                                Keys.onDownPressed: {
+                                    // From above a short last row, go to its last person.
+                                    const lastRow = Math.floor((tiles.count - 1) / grid.columns)
+                                    const below = index + grid.columns
+                                    grid.focusTile(Math.floor(index / grid.columns) < lastRow
+                                                   ? Math.min(below, tiles.count - 1) : tiles.count)
+                                }
                                 Layout.fillWidth: true
                                 implicitHeight: content.implicitHeight + Kirigami.Units.smallSpacing * 2
                                 Accessible.name: "Call " + modelData.name
                                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
                                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
                                 onClicked: root.call(modelData, tile)
+                                onActiveFocusChanged: if (activeFocus) root.reveal(tile)
 
                                 background: Rectangle {
                                     radius: Kirigami.Units.cornerRadius * 2
@@ -300,13 +349,21 @@ ColumnLayout {
                     }
 
                     Kirigami.ListSectionHeader {
+                        id: recentHeading
                         Layout.fillWidth: true
                         visible: !root.showAll && root.recent.length > 0
+                        Keys.onUpPressed: if (favouritesHeading.visible || allContacts.visible) root.step(recentHeading, false)
+                        Keys.onDownPressed: if (list.count > 0) root.focusList()
+                        Keys.onTabPressed: event => {
+                            if (list.count > 0) root.focusList()
+                            else event.accepted = false
+                        }
                         text: "Recent"
                         Accessible.role: Accessible.Button
                         Accessible.name: text
                         Accessible.description: folded.recent ? "Expand" : "Collapse"
                         activeFocusOnTab: true
+                        onActiveFocusChanged: if (activeFocus) root.reveal(this)
                         Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
                         Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
                         onClicked: {
@@ -357,6 +414,16 @@ ColumnLayout {
                         onClicked: root.call(row.modelData, button)
                         Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.call(row.modelData, button) }
                         Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.call(row.modelData, button) }
+                        // The headings come after the rows in Qt's own order, so Tab would go back up.
+                        Keys.onTabPressed: event => {
+                            if (list.hasHeadings)
+                                list.headerItem.recentHeading.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                            else event.accepted = false
+                        }
+                        Keys.onBacktabPressed: event => {
+                            if (list.hasHeadings) list.headerItem.recentHeading.forceActiveFocus(Qt.BacktabFocusReason)
+                            else event.accepted = false
+                        }
 
                         contentItem: RowLayout {
                             spacing: Kirigami.Units.largeSpacing
