@@ -34,6 +34,11 @@ does the Bluetooth hands-free work, and Handset is a front end for it.
 4. QML binds to `Backend` properties (`connected`, `calls`, `muted`…) and calls its slots
    (`answer`, `hangUp`, `dial`…).
 
+Shortcuts go through one slot, `Backend.act()`, which picks the call each action makes sense for.
+The window's shortcuts call it directly. `handset --answer` and the other options send the
+action's name to the running copy over the same local socket that a second launch uses to show the
+window. This works on every desktop and needs no extra Flatpak permission.
+
 Bluetooth connects can take several seconds, so `connectPhone()` runs in a short-lived thread
 with its own system bus connection.
 

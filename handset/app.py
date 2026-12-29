@@ -23,6 +23,8 @@ from .desktop import ACTION_INVOKED, APP_ID, Notifier, request_autostart
 from .telephony import ROOT, Bluetooth, Telephony
 
 QML_DIR = Path(__file__).parent / "qml"
+# What the window's shortcuts do, and `handset --<action>` for keys set up in the desktop's settings.
+ACTIONS = ("answer", "decline", "hang-up", "mute")
 ICON = Path(__file__).parent.parent / "data" / f"{APP_ID}.svg"  # source checkouts; installs use the theme
 
 
@@ -62,7 +64,7 @@ class Watcher(QObject):
 
 class Backend(QObject):
     changed = Signal()
-    ringing = Signal()          # a new call is ringing: bring the window forward
+    showWindow = Signal()       # bring the window forward: a new call, or one just answered
     message = Signal(str)       # short feedback for the user
     contactsChanged = Signal()
     _connect_finished = Signal(str)
@@ -83,6 +85,7 @@ class Backend(QObject):
         self._answering = set()   # ringing calls we asked the phone to answer
         self._connecting = False
         self._muted = False
+        self._from_command = False  # running an action asked for from outside the window
         cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericCacheLocation)
         self.cache_dir = Path(cache) / "handset"
         self.phonebook = Contacts(self.cache_dir)
@@ -98,6 +101,8 @@ class Backend(QObject):
     connecting = Property(bool, lambda self: self._connecting, notify=changed)
     phoneName = Property(str, lambda self: self._phone_name, notify=changed)
     muted = Property(bool, lambda self: self._muted, notify=changed)
+    showForCalls = Property(bool, lambda self: self.settings.value("showForCalls", True, bool),
+                            notify=changed)
     version = Property(str, lambda self: __version__, constant=True)
     autostart = Property(bool, lambda self: self.settings.value("autostart", False, bool), notify=changed)
 
@@ -159,7 +164,8 @@ class Backend(QObject):
         for path, call in ringing.items():
             if path not in self._notifications:
                 self._notifications[path] = self._notify(call)
-                self.ringing.emit()
+                if self.showForCalls:
+                    self.showWindow.emit()
         for path in [p for p in self._notifications if p not in ringing]:
             notification_id = self._notifications.pop(path)
             if notification_id:
@@ -183,10 +189,50 @@ class Backend(QObject):
             return True
         except DBusErrorResponse as e:
             print(f"handset: {failure}: {e}", file=sys.stderr)
-            self.message.emit(failure)
+            self._say(failure)
             return False
 
+    def _say(self, text, from_command=False):
+        self.message.emit(text)
+        if from_command or self._from_command:  # the window may be hidden
+            try:
+                self.notifier.feedback(text)
+            except DBusErrorResponse:
+                pass
+
     # Actions
+
+    def command(self, action):
+        """Run an action from `handset --<action>`."""
+        self._from_command = True
+        try:
+            self.act(action)
+        finally:
+            self._from_command = False
+
+    @Slot(str)
+    def act(self, action):
+        """Run one of ACTIONS on the call it makes sense for."""
+        def first(*states):
+            return next((c for state in states for c in self._calls if c.state == state), None)
+
+        ringing = first("incoming", "waiting")
+        current = first("active", "dialing", "alerting", "held")
+        if not self._calls:
+            self._say("No call")
+        elif action in ("answer", "decline"):
+            if not ringing:
+                self._say("No call is ringing")
+            elif action == "answer":
+                self.answer(ringing.path)
+            else:
+                self.hangUp(ringing.path)
+        elif action == "hang-up":
+            self.hangUp((current or ringing).path)
+        elif action == "mute":
+            muted = not self._muted
+            if self.setMuted(muted):
+                self._say("Microphone muted" if muted else "Microphone on")
 
     @Slot(str)
     def answer(self, path):
@@ -195,12 +241,13 @@ class Backend(QObject):
             # out, so on a weak link it can take long or never arrive: show it's on its way.
             self._answering.add(path)
             self.changed.emit()
-            QTimer.singleShot(10_000, lambda: self._answer_timed_out(path))
+            from_command = self._from_command  # no longer set when the time is up
+            QTimer.singleShot(10_000, lambda: self._answer_timed_out(path, from_command))
 
-    def _answer_timed_out(self, path):
+    def _answer_timed_out(self, path, from_command=False):
         if path in self._answering:
             self._answering.discard(path)
-            self.message.emit("The phone didn't respond. Answer on the phone.")
+            self._say("The phone didn't respond. Answer on the phone.", from_command)
             self.changed.emit()
 
     @Slot(str)
@@ -220,11 +267,20 @@ class Backend(QObject):
         if self._phones:
             self._run("Couldn't send the tone", self.telephony.send_tones, self._phones[0], tones)
 
-    @Slot(bool)
+    @Slot(bool, result=bool)
     def setMuted(self, muted):
-        if self._phones:
-            self._run("Couldn't change the microphone", self.telephony.set_muted, self._phones[0], muted)
-            self.refresh()
+        if not self._phones:
+            return False
+        done = self._run("Couldn't change the microphone", self.telephony.set_muted,
+                         self._phones[0], muted)
+        self.refresh()
+        return done
+
+    @Slot(bool)
+    def setShowForCalls(self, enable):
+        """Off keeps the window where it is when the phone rings; the notification still shows."""
+        self.settings.setValue("showForCalls", enable)
+        self.changed.emit()
 
     @Slot(int, str)
     def onNotificationAction(self, notification_id, action):
@@ -233,7 +289,7 @@ class Backend(QObject):
             return
         if action == "answer":
             self.answer(path)
-            self.ringing.emit()
+            self.showWindow.emit()  # even if it stays back when the phone rings
         elif action == "decline":
             self.hangUp(path)
 
@@ -361,15 +417,20 @@ def main():
     app.setWindowIcon(QIcon.fromTheme(APP_ID, QIcon(str(ICON)) if ICON.exists() else QIcon()))
     app.setQuitOnLastWindowClosed(False)  # closing the window keeps listening for calls
 
-    # One copy only: a second launch asks the running one to show its window, then exits.
+    # One copy only: a second launch asks the running one to show its window or run an
+    # action, then exits.
+    action = next((a for a in ACTIONS if f"--{a}" in sys.argv), None)
     instance = f"{APP_ID}-{os.getuid()}"
     other = QLocalSocket()
     other.connectToServer(instance)
     if other.waitForConnected(500):
-        if "--hidden" not in sys.argv:
-            other.write(b"show")
+        if action or "--hidden" not in sys.argv:
+            other.write((action or "show").encode())
             other.waitForBytesWritten(500)
         return 0
+    if action:
+        print("handset: not running", file=sys.stderr)
+        return 1
     QLocalServer.removeServer(instance)  # left behind if a previous copy crashed
     server = QLocalServer()
     server.listen(instance)
@@ -394,8 +455,23 @@ def main():
         window.hide() if window.isVisible() else show(window)))
     tray.show()
 
-    backend.ringing.connect(lambda: show(window))
-    server.newConnection.connect(lambda: server.nextPendingConnection().readyRead.connect(lambda: show(window)))
+    backend.showWindow.connect(lambda: show(window))
+
+    def on_launch():
+        client = server.nextPendingConnection()
+
+        def read():
+            request = client.readAll().data().decode(errors="replace")
+            if request in ACTIONS:
+                backend.command(request)
+            elif request:
+                show(window)
+
+        client.readyRead.connect(read)
+        client.disconnected.connect(client.deleteLater)
+        read()  # it may have arrived already
+
+    server.newConnection.connect(on_launch)
     watcher = Watcher()
     watcher.telephony_changed.connect(backend.refresh)
     watcher.notification_action.connect(backend.onNotificationAction)

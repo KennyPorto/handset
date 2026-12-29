@@ -30,6 +30,7 @@ headset, and the phone's other sounds stay on the phone.
 - Caller names, plus your phone's favourites, recent calls and contacts to call from, if the
   phone shares them (optional)
 - Mute, keypad tones (for menus like "press 1 for…"), call waiting and hold
+- Keyboard shortcuts, in the window and system-wide
 - Lives in the system tray and can start when you log in
 - Connects for **calls only**, so your phone's music and videos keep playing on the phone
 
@@ -78,7 +79,8 @@ flatpak run io.github.kennyporto.Handset
 3. Turn on **Start at Login** in the menu, so you never miss a call.
 
 When a call comes in, a notification appears with **Answer** and **Decline**, and the
-Handset window comes to the front. The call audio uses your default microphone and speakers
+Handset window comes to the front (turn off **Show Window for Calls** in the menu to keep it
+where it is). The call audio uses your default microphone and speakers
 or headset, which you can change in the system sound settings at any time.
 
 **Contacts are optional.** To see names instead of numbers, allow contact sharing for this
@@ -91,6 +93,27 @@ heading to fold that section away.
 Without them, everything else works the same and calls show the number.
 
 Closing the window keeps Handset running in the tray. Use **Quit** in the menu to stop it.
+
+### Keyboard shortcuts
+
+| In the window | What it does | System-wide |
+| --- | --- | --- |
+| Ctrl+Enter | Answer, holding the current call | `--answer` |
+| Ctrl+D | Decline | `--decline` |
+| Ctrl+E | End the call | `--hang-up` |
+| Ctrl+M | Mute or unmute | `--mute` |
+| Ctrl+K | Keypad | |
+| Ctrl+F | Contacts | |
+
+For keys that work from any app, add custom shortcuts in your desktop's keyboard settings that
+run Handset with one of the options in the last column, for example:
+
+```sh
+flatpak run io.github.kennyporto.Handset --answer
+```
+
+Handset has to be running already. If an action can't be done, or you muted yourself, a
+notification says so.
 
 ## How it works
 
