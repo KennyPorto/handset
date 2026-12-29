@@ -35,6 +35,14 @@ class Notifier:
             ["answer", "Answer", "decline", "Decline"], hints, 0)
         return notification_id
 
+    def feedback(self, text):
+        """Say what a keyboard shortcut did while the window is out of sight. Each one replaces
+        the last, so holding a key doesn't pile them up."""
+        hints = {"transient": ("b", True), "desktop-entry": ("s", APP_ID)}
+        (self._feedback_id,) = self._call(
+            "Notify", "susssasa{sv}i", "Handset", getattr(self, "_feedback_id", 0), APP_ID, text, "",
+            [], hints, 3000)
+
     def close(self, notification_id):
         self._call("CloseNotification", "u", notification_id)
 

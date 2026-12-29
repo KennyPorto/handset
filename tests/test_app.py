@@ -134,3 +134,88 @@ def test_start_at_login_follows_the_desktops_answer(setup, monkeypatch):
     backend.setAutostart(False)
     backend.setAutostart(True)
     assert not backend.autostart and len(messages) == 1
+
+
+@pytest.fixture
+def on_calls(setup):
+    """Put the backend on calls in the given states; returns what it asked the phone to do."""
+    backend, phones, _ = setup
+    phones.append(PHONE)
+
+    def start(*states, muted=False):
+        calls = [Call(f"{PHONE}/call{i}", str(i), "", state) for i, state in enumerate(states)]
+        done, said = [], []
+        tel = backend.telephony
+        tel.state = lambda: (list(phones), calls)
+        tel.muted = lambda phone: muted
+        for name in ("answer", "hang_up"):
+            setattr(tel, name, lambda c, name=name: done.append((name, c.state)))
+        tel.set_muted = lambda phone, m: done.append(("mute", m))
+        backend.notifier = SimpleNamespace(incoming_call=lambda caller: 1, close=lambda n: None,
+                                           feedback=said.append)
+        backend.refresh()
+        return backend, done, said
+    return start
+
+
+@pytest.mark.parametrize("states, action, expected", [
+    (["incoming"], "answer", ("answer", "incoming")),
+    (["incoming"], "decline", ("hang_up", "incoming")),
+    (["active", "waiting"], "answer", ("answer", "waiting")),
+    (["active", "waiting"], "decline", ("hang_up", "waiting")),
+    (["active", "waiting"], "hang-up", ("hang_up", "active")),
+    (["held", "active"], "hang-up", ("hang_up", "active")),
+    (["held"], "hang-up", ("hang_up", "held")),
+    (["incoming"], "hang-up", ("hang_up", "incoming")),
+    (["active"], "mute", ("mute", True)),
+])
+def test_actions_pick_the_right_call(on_calls, states, action, expected):
+    backend, done, _ = on_calls(*states)
+    backend.act(action)
+    assert done == [expected]
+
+
+@pytest.mark.parametrize("states, action, says", [
+    ([], "answer", "No call"),
+    (["active"], "answer", "No call is ringing"),
+    (["active"], "decline", "No call is ringing"),
+])
+def test_actions_that_make_no_sense_say_so(on_calls, states, action, says):
+    backend, done, said = on_calls(*states)
+    backend.command(action)
+    assert done == [] and said == [says]
+
+
+def test_commands_notify_and_window_shortcuts_do_not(on_calls):
+    backend, _, said = on_calls("active")
+    backend.act("mute")
+    assert said == []
+    backend.command("mute")
+    assert said == ["Microphone muted"]
+
+
+def test_the_window_can_stay_back_when_the_phone_rings(setup, on_calls):
+    backend, _, _ = setup
+    assert backend.showForCalls
+    backend.setShowForCalls(False)
+    assert not backend.showForCalls
+    ringing, _, _ = on_calls("incoming")
+    shown = []
+    ringing.showWindow.connect(lambda: shown.append(True))
+    ringing._notifications.clear()
+    ringing.refresh()
+    assert shown == []
+    ringing.onNotificationAction(1, "answer")  # answering there still brings it up
+    assert shown == [True]
+
+
+def test_a_command_the_phone_never_answers_says_so_later(on_calls, monkeypatch):
+    backend, _, said = on_calls("incoming")
+    timers = []
+    monkeypatch.setattr(app.QTimer, "singleShot", lambda ms, callback: timers.append(callback))
+    backend.act("answer")
+    timers.pop()()
+    assert said == []  # the window shows it
+    backend.command("answer")
+    timers.pop()()
+    assert said == ["The phone didn't respond. Answer on the phone."]
