@@ -13,8 +13,13 @@ ColumnLayout {
     // "positive" (answer, call), "negative" (decline, hang up) or "neutral" (toggles)
     property string role: "neutral"
     property alias checked: button.checked
+    readonly property alias visualFocus: button.visualFocus  // in use from the keyboard
 
     signal clicked
+
+    function focusButton() {
+        button.forceActiveFocus(Qt.TabFocusReason)
+    }
 
     readonly property color fill: {
         if (role === "positive")
@@ -43,6 +48,9 @@ ColumnLayout {
         Accessible.checked: checked
 
         onClicked: root.clicked()
+        // Ignore a held key: the focus may have just moved here from the button it was pressed on.
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked() }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked() }
 
         background: Rectangle {
             radius: width / 2
@@ -73,6 +81,7 @@ ColumnLayout {
 
     QQC2.Label {
         id: label
+        Accessible.ignored: true  // the button has the same name
         Layout.alignment: Qt.AlignHCenter
         font: Kirigami.Theme.smallFont
         opacity: button.enabled ? 0.85 : 0.4
