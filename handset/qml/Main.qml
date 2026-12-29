@@ -185,6 +185,9 @@ Kirigami.ApplicationWindow {
                     onTriggered: root.view = "contacts"
                 }
             ]
+            // Tabs only react to Space by default. The key arrives here from the focused tab.
+            Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.activeFocusItem.click() }
+            Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.activeFocusItem.click() }
         }
     }
 
