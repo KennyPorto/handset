@@ -306,7 +306,7 @@ class Backend(QObject):
             except LookupError as e:
                 self._connect_finished.emit(str(e))
             except Exception as e:  # BlueZ: phone off, out of range, Bluetooth disabled
-                print(f"handset: connect failed: {e}", file=sys.stderr)
+                print(f"handset: connect failed: {type(e).__name__}: {e}", file=sys.stderr)
                 self._connect_finished.emit("Couldn't reach your phone. Is Bluetooth on and the phone nearby?")
             else:
                 self._connect_finished.emit("")
@@ -332,7 +332,7 @@ class Backend(QObject):
             try:
                 self.bluetooth.disconnect(address)
             except Exception as e:
-                print(f"handset: disconnect failed: {e}", file=sys.stderr)
+                print(f"handset: disconnect failed: {type(e).__name__}: {e}", file=sys.stderr)
                 self.message.emit("Couldn't disconnect the phone")
 
         threading.Thread(target=work, daemon=True).start()
